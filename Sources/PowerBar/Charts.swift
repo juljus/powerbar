@@ -66,9 +66,9 @@ struct Sparkline: View {
 /// 24 bars, one per local hour; the current hour is emphasized.
 struct HourProfile: View {
     let values: [Double?]
+    let currentHour: Int
 
     var body: some View {
-        let currentHour = Calendar.current.component(.hour, from: Date())
         let top = max(values.compactMap { $0 }.max() ?? 1, 1)
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .bottom, spacing: 2) {
@@ -99,7 +99,7 @@ struct DayBars: View {
             ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                 let isToday = index == days.count - 1
                 VStack(spacing: 2) {
-                    Text(day.energy.map { String(format: "%.0f", $0.wattHours) } ?? "\u{2013}")
+                    Text(day.energy.map { PowerFormat.value($0.wattHours) } ?? "\u{2013}")
                         .font(.caption2)
                         .monospacedDigit()
                     Bar(fraction: day.energy.map { $0.wattHours / top }, height: 44)
@@ -108,6 +108,7 @@ struct DayBars: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+                .help(day.energy.map { String(format: "%.1f h logged", Double($0.coveredSeconds) / 3600) } ?? "no samples")
             }
         }
     }

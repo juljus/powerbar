@@ -24,16 +24,17 @@ bundle: build
 	cp "$$(swift build -c release --show-bin-path)/PowerBar" $(BUNDLE)/Contents/MacOS/PowerBar
 	codesign --force --sign - $(BUNDLE)
 
-# Unloads the agent, which also quits a running PowerBar.
+# Unloads the agent, which also quits a running PowerBar; bootout can return before the job is gone.
 stop:
 	if launchctl print $(DOMAIN)/$(LABEL) >/dev/null 2>&1; then launchctl bootout $(DOMAIN)/$(LABEL); fi
+	while launchctl print $(DOMAIN)/$(LABEL) >/dev/null 2>&1; do sleep 0.1; done
 
 install: bundle stop
-	mkdir -p $(HOME)/Applications $(HOME)/Library/LaunchAgents
-	rm -rf $(APP)
-	cp -R $(BUNDLE) $(APP)
-	sed 's|@APP@|$(APP)|' Resources/$(LABEL).plist > $(AGENT)
-	launchctl bootstrap $(DOMAIN) $(AGENT)
+	mkdir -p "$(HOME)/Applications" "$(HOME)/Library/LaunchAgents"
+	rm -rf "$(APP)"
+	cp -R $(BUNDLE) "$(APP)"
+	sed 's|@APP@|$(APP)|' Resources/$(LABEL).plist > "$(AGENT)"
+	launchctl bootstrap $(DOMAIN) "$(AGENT)"
 
 uninstall: stop
-	rm -rf $(APP) $(AGENT)
+	rm -rf "$(APP)" "$(AGENT)"

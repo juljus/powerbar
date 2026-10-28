@@ -14,7 +14,7 @@ struct DropdownView: View {
             case nil:
                 Text("Loading history\u{2026}").foregroundStyle(.secondary)
             case .failure(let error):
-                ErrorText(title: "Cannot read the power history", error: error)
+                ErrorText(title: "Cannot read the power history", message: error.description)
             case .success(let summary):
                 HistorySections(summary: summary)
             }
@@ -31,7 +31,7 @@ private struct NowSection: View {
     var body: some View {
         switch live {
         case .failure(let error):
-            ErrorText(title: "Cannot read the battery", error: error)
+            ErrorText(title: "Cannot read the battery", message: error.description)
         case .success(let reading):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -43,7 +43,7 @@ private struct NowSection: View {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
                     GridRow {
                         Text("Charger").foregroundStyle(.secondary)
-                        Text(chargerText(reading.charger))
+                        Text(PowerFormat.charger(reading.charger))
                     }
                     GridRow {
                         Text("Battery").foregroundStyle(.secondary)
@@ -51,22 +51,13 @@ private struct NowSection: View {
                     }
                 }
                 .monospacedDigit()
-                if reading.isDrainingOnCharger, let charger = reading.charger {
-                    Label(
-                        "On the charger, but it delivers \(PowerFormat.watts(charger.inputWatts)) of the \(PowerFormat.watts(reading.systemLoadWatts)) draw, so the battery covers the rest.",
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
+                if let explanation = PowerFormat.drainExplanation(reading) {
+                    Label(explanation, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-    }
-
-    private func chargerText(_ charger: Charger?) -> String {
-        guard let charger else { return "not connected" }
-        let name = charger.name.map { " \($0)" } ?? ""
-        return "\(charger.ratedWatts) W\(name), delivering \(PowerFormat.watts(charger.inputWatts))"
     }
 }
 
@@ -90,7 +81,7 @@ private struct HistorySections: View {
                 Sparkline(values: summary.last24h)
             }
             Section("Hour of day, 7-day average") {
-                HourProfile(values: summary.hourProfile)
+                HourProfile(values: summary.hourProfile, currentHour: summary.currentHour)
             }
             Section("Energy per day, Wh") {
                 DayBars(days: summary.days)
@@ -120,13 +111,13 @@ private struct Section<Content: View>: View {
 
 private struct ErrorText: View {
     let title: String
-    let error: any Error
+    let message: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Label(title, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
-            Text(String(describing: error))
+            Text(message)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)

@@ -6,7 +6,7 @@ import PowerCore
 final class PowerModel {
     private(set) var live: Result<LiveReading, LiveReadingError>
     /// Nil until the first history load finishes.
-    private(set) var history: Result<HistorySummary, any Error>?
+    private(set) var history: Result<HistorySummary, PowerlogError>?
 
     @ObservationIgnored private let battery: Result<BatteryService, LiveReadingError>
     @ObservationIgnored private let store: PowerlogStore
@@ -27,25 +27,24 @@ final class PowerModel {
         live = Result { () throws(LiveReadingError) in try service.read() }
     }
 
-    /// Starts a history load unless one is running; `completion` runs after the model updates.
-    func reloadHistory(completion: @escaping @MainActor () -> Void) {
+    /// Starts a history load unless one is already running.
+    func reloadHistory() {
         guard historyLoad == nil else { return }
         historyLoad = Task {
-            let result = await Self.summarize(store)
-            history = result
+            history = await Self.summarize(store)
             historyLoad = nil
-            completion()
         }
     }
 
     @concurrent
-    private static func summarize(_ store: PowerlogStore) async -> Result<HistorySummary, any Error> {
+    private static func summarize(_ store: PowerlogStore) async -> Result<HistorySummary, PowerlogError> {
+        let rows: [BatteryRow]
         do {
-            let rows = try await store.loadRows()
-            let now = Int(Date().timeIntervalSince1970)
-            return .success(HistorySummary(samples: LoadSeries.samples(rows), now: now, calendar: .current))
+            rows = try await store.loadRows()
         } catch {
             return .failure(error)
         }
+        let now = Int(Date().timeIntervalSince1970)
+        return .success(HistorySummary(samples: LoadSeries.samples(rows), now: now, calendar: .current))
     }
 }

@@ -9,24 +9,22 @@ final class StatusController: NSObject, NSMenuDelegate {
     private static let openPollSeconds: TimeInterval = 2
     private static let historySeconds: TimeInterval = 300
 
-    private static let normalSymbol = symbol("bolt.fill")
-    private static let drainingSymbol = symbol("bolt.trianglebadge.exclamationmark.fill", color: .systemOrange)
-    private static let errorSymbol = symbol("exclamationmark.triangle", color: .systemRed)
+    private static let normalSymbol = symbol("bolt.fill", label: "System power draw")
+    private static let drainingSymbol = symbol("bolt.trianglebadge.exclamationmark.fill", label: "Battery draining on the charger", color: .systemOrange)
+    private static let errorSymbol = symbol("exclamationmark.triangle", label: "Battery reading failed", color: .systemRed)
 
     private let model = PowerModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let dropdown: NSHostingView<DropdownView>
+    private let dropdownItem = NSMenuItem()
     private var liveTimer: Timer?
     private var historyTimer: Timer?
+    private var shownStatus: MenuBarStatus?
 
     override init() {
-        dropdown = NSHostingView(rootView: DropdownView(model: model))
         super.init()
 
         let menu = NSMenu()
         menu.delegate = self
-        let dropdownItem = NSMenuItem()
-        dropdownItem.view = dropdown
         menu.addItem(dropdownItem)
         menu.addItem(.separator())
         menu.addItem(item("Open dashboard", action: #selector(openDashboard), key: "d"))
@@ -35,21 +33,23 @@ final class StatusController: NSObject, NSMenuDelegate {
 
         updateTitle()
         liveTimer = schedule(every: Self.closedPollSeconds) { $0.pollLive() }
-        model.reloadHistory {}
+        model.reloadHistory()
     }
 
+    /// The SwiftUI dropdown exists only while the menu is open, so a closed menu costs no rendering or graphics memory.
     func menuWillOpen(_ menu: NSMenu) {
         pollLive()
-        model.reloadHistory { [weak self] in self?.fitDropdown() }
-        fitDropdown()
+        model.reloadHistory()
+        let dropdown = MenuItemHostingView(rootView: DropdownView(model: model))
+        dropdown.setFrameSize(dropdown.fittingSize)
+        dropdownItem.view = dropdown
         liveTimer?.invalidate()
         liveTimer = schedule(every: Self.openPollSeconds) { $0.pollLive() }
-        historyTimer = schedule(every: Self.historySeconds) { controller in
-            controller.model.reloadHistory { [weak controller] in controller?.fitDropdown() }
-        }
+        historyTimer = schedule(every: Self.historySeconds) { $0.model.reloadHistory() }
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        dropdownItem.view = nil
         liveTimer?.invalidate()
         historyTimer?.invalidate()
         historyTimer = nil
@@ -61,30 +61,21 @@ final class StatusController: NSObject, NSMenuDelegate {
         updateTitle()
     }
 
+    /// Skips unchanged statuses: every title change redraws the menu bar item's snapshot.
     private func updateTitle() {
-        guard let button = statusItem.button else { return }
-        let image: NSImage
-        let title: String
-        switch model.live {
-        case .success(let reading):
-            title = PowerFormat.watts(reading.systemLoadWatts)
-            image = reading.isDrainingOnCharger ? Self.drainingSymbol : Self.normalSymbol
-        case .failure:
-            title = "--"
-            image = Self.errorSymbol
+        let status = MenuBarStatus(live: model.live)
+        guard status != shownStatus, let button = statusItem.button else { return }
+        shownStatus = status
+        button.image = switch status.kind {
+        case .normal: Self.normalSymbol
+        case .drainingOnCharger: Self.drainingSymbol
+        case .error: Self.errorSymbol
         }
-        button.image = image
         button.imagePosition = .imageLeading
         button.attributedTitle = NSAttributedString(
-            string: " " + title,
+            string: " " + status.title,
             attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]
         )
-    }
-
-    /// Menus size item views by their frame, so the frame follows the SwiftUI content.
-    private func fitDropdown() {
-        dropdown.layoutSubtreeIfNeeded()
-        dropdown.setFrameSize(dropdown.fittingSize)
     }
 
     /// A timer that also fires while the menu tracks events.
@@ -115,11 +106,19 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     /// Without `color` the symbol is a template and follows the menu bar appearance.
-    private static func symbol(_ name: String, color: NSColor? = nil) -> NSImage {
-        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: "Power") else {
+    private static func symbol(_ name: String, label: String, color: NSColor? = nil) -> NSImage {
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: label) else {
             fatalError("SF Symbol \(name) is not available")
         }
         guard let color else { return image }
         return image.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color]))!
+    }
+}
+
+/// Menus lay out item views by their frame, so the frame follows the SwiftUI content's size.
+private final class MenuItemHostingView<Content: View>: NSHostingView<Content> {
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        setFrameSize(fittingSize)
     }
 }
