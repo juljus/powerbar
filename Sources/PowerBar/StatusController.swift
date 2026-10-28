@@ -4,14 +4,9 @@ import SwiftUI
 
 @MainActor
 final class StatusController: NSObject, NSMenuDelegate {
-    private static let dashboardURL = URL(string: "https://claude.ai/artifact/ARV4WH9D7EDqSUBisN8VfT")!
     private static let closedPollSeconds: TimeInterval = 5
     private static let openPollSeconds: TimeInterval = 2
     private static let historySeconds: TimeInterval = 300
-
-    private static let normalSymbol = symbol("bolt.fill", label: "System power draw")
-    private static let drainingSymbol = symbol("bolt.trianglebadge.exclamationmark.fill", label: "Battery draining on the charger", color: .systemOrange)
-    private static let errorSymbol = symbol("exclamationmark.triangle", label: "Battery reading failed", color: .systemRed)
 
     private let model = PowerModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -27,8 +22,9 @@ final class StatusController: NSObject, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(dropdownItem)
         menu.addItem(.separator())
-        menu.addItem(item("Open dashboard", action: #selector(openDashboard), key: "d"))
-        menu.addItem(item("Quit PowerBar", action: #selector(quit), key: "q"))
+        let quitItem = NSMenuItem(title: "Quit PowerBar", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
         statusItem.menu = menu
 
         updateTitle()
@@ -69,16 +65,24 @@ final class StatusController: NSObject, NSMenuDelegate {
         let status = MenuBarStatus(live: model.live)
         guard status != shownStatus, let button = statusItem.button else { return }
         shownStatus = status
-        button.image = switch status.kind {
-        case .normal: Self.normalSymbol
-        case .drainingOnCharger: Self.drainingSymbol
-        case .error: Self.errorSymbol
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+        ]
+        switch status.kind {
+        case .normal: break
+        case .drainingOnCharger: attributes[.foregroundColor] = NSColor.systemOrange
+        case .error: attributes[.foregroundColor] = NSColor.systemRed
         }
-        button.imagePosition = .imageLeading
-        button.attributedTitle = NSAttributedString(
-            string: " " + status.title,
-            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]
-        )
+        button.attributedTitle = NSAttributedString(string: status.title, attributes: attributes)
+        button.setAccessibilityLabel(Self.accessibilityLabel(status))
+    }
+
+    private static func accessibilityLabel(_ status: MenuBarStatus) -> String {
+        switch status.kind {
+        case .normal: "System power draw \(status.title) watts"
+        case .drainingOnCharger: "System power draw \(status.title) watts, battery draining on the charger"
+        case .error: "Battery reading failed"
+        }
     }
 
     /// A timer that also fires while the menu tracks events.
@@ -94,26 +98,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         return timer
     }
 
-    private func item(_ title: String, action: Selector, key: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = self
-        return item
-    }
-
-    @objc private func openDashboard() {
-        NSWorkspace.shared.open(Self.dashboardURL)
-    }
-
     @objc private func quit() {
         NSApp.terminate(nil)
-    }
-
-    /// Without `color` the symbol is a template and follows the menu bar appearance.
-    private static func symbol(_ name: String, label: String, color: NSColor? = nil) -> NSImage {
-        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: label) else {
-            fatalError("SF Symbol \(name) is not available")
-        }
-        guard let color else { return image }
-        return image.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color]))!
     }
 }
