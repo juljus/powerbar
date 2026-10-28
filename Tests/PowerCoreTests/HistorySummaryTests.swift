@@ -21,11 +21,15 @@ private func sample(_ t: Int, _ watts: Double, _ seconds: Int = 60) -> LoadSampl
         let after = LocalDay(containing: midnight, calendar: tallinn)
         #expect(before == LocalDay(year: 2026, month: 10, day: 27))
         #expect(after == LocalDay(year: 2026, month: 10, day: 28))
-        #expect(before < after)
     }
 
     @Test func addingDaysCrossesMonths() {
         #expect(LocalDay(year: 2026, month: 11, day: 2).adding(days: -6, calendar: tallinn) == LocalDay(year: 2026, month: 10, day: 27))
+    }
+
+    @Test func addingDaysCrossesTheDaylightSavingChange() {
+        #expect(LocalDay(year: 2026, month: 10, day: 26).adding(days: -1, calendar: tallinn) == LocalDay(year: 2026, month: 10, day: 25))
+        #expect(LocalDay(year: 2026, month: 10, day: 25).adding(days: 1, calendar: tallinn) == LocalDay(year: 2026, month: 10, day: 26))
     }
 }
 
@@ -39,6 +43,17 @@ private func sample(_ t: Int, _ watts: Double, _ seconds: Int = 60) -> LoadSampl
         #expect(today == Energy(wattSeconds: 3600, coveredSeconds: 120))
         #expect(today?.wattHours == 1)
         #expect(today?.averageWatts == 30)
+    }
+
+    @Test func daylightSavingEndGivesA25HourDayAndHourThreeTwice() {
+        // 2026-10-25 in Tallinn: 04:00 EEST falls back to 03:00 EET.
+        let dayStart = 1_792_875_600
+        let samples = stride(from: dayStart, to: dayStart + 25 * 3600, by: 120).map { sample($0, 10, 120) }
+        let days = HistorySummary.energyByDay(samples, calendar: tallinn)
+        #expect(days.count == 1)
+        #expect(days[LocalDay(year: 2026, month: 10, day: 25)]?.coveredSeconds == 25 * 3600)
+        let hourThree = samples.filter { tallinn.component(.hour, from: Date(timeIntervalSince1970: TimeInterval($0.timestamp))) == 3 }
+        #expect(hourThree.count == 60)
     }
 
     @Test func hourOfDayMeansAreTimeWeightedAndEmptyHoursAreNil() {
@@ -69,6 +84,7 @@ private func sample(_ t: Int, _ watts: Double, _ seconds: Int = 60) -> LoadSampl
         #expect(summary.last24h[0] == nil)
         #expect(summary.last24h.compactMap { $0 } == [10, 20, 30])
 
+        #expect(summary.currentHour == 12)
         #expect(summary.hourProfile[12] == 30)
         #expect(summary.hourProfile.compactMap { $0 }.contains(1000) == false)
 

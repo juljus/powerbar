@@ -1,6 +1,6 @@
 import Foundation
 
-public struct LocalDay: Hashable, Comparable, Sendable {
+public struct LocalDay: Hashable, Sendable {
     public let year: Int
     public let month: Int
     public let day: Int
@@ -21,32 +21,31 @@ public struct LocalDay: Hashable, Comparable, Sendable {
         let shifted = calendar.date(byAdding: .day, value: days, to: start)!
         return LocalDay(containing: Int(shifted.timeIntervalSince1970), calendar: calendar)
     }
-
-    public static func < (lhs: LocalDay, rhs: LocalDay) -> Bool {
-        (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)
-    }
 }
 
+/// Energy of at least one sample, so `coveredSeconds` is positive.
 public struct Energy: Sendable, Equatable {
-    public var wattSeconds: Double
-    public var coveredSeconds: Int
+    public private(set) var wattSeconds: Double
+    public private(set) var coveredSeconds: Int
 
-    public init(wattSeconds: Double, coveredSeconds: Int) {
+    init(wattSeconds: Double, coveredSeconds: Int) {
         self.wattSeconds = wattSeconds
         self.coveredSeconds = coveredSeconds
     }
-
-    static let zero = Energy(wattSeconds: 0, coveredSeconds: 0)
 
     public var wattHours: Double { wattSeconds / 3600 }
     /// Mean load over the time the log covers, not over the wall-clock span.
     public var averageWatts: Double { wattSeconds / Double(coveredSeconds) }
 
-    var meanIfCovered: Double? { coveredSeconds > 0 ? averageWatts : nil }
-
-    mutating func add(_ sample: LoadSample) {
-        wattSeconds += sample.energyWattSeconds
-        coveredSeconds += sample.durationSeconds
+    /// Starts `energy` at `sample` or adds `sample` to it.
+    static func accumulate(_ energy: inout Energy?, _ sample: LoadSample) {
+        guard var sum = energy else {
+            energy = Energy(wattSeconds: sample.energyWattSeconds, coveredSeconds: sample.durationSeconds)
+            return
+        }
+        sum.wattSeconds += sample.energyWattSeconds
+        sum.coveredSeconds += sample.durationSeconds
+        energy = sum
     }
 }
 
@@ -62,6 +61,8 @@ public struct HistorySummary: Sendable, Equatable {
     static let bucketCount = 24 * 3600 / bucketSeconds
     static let profileDays = 7
 
+    /// Local hour of `now`, the instant the summary describes.
+    public let currentHour: Int
     public let today: Energy?
     /// Mean load per 10-minute bucket over the last 24 h, oldest first; nil where the log has no sample.
     public let last24h: [Double?]
@@ -74,6 +75,7 @@ public struct HistorySummary: Sendable, Equatable {
         let byDay = Self.energyByDay(samples, calendar: calendar)
         let todayKey = LocalDay(containing: now, calendar: calendar)
         today = byDay[todayKey]
+        currentHour = calendar.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(now)))
         let lastBucketStart = now / Self.bucketSeconds * Self.bucketSeconds
         last24h = Self.bucketMeans(
             samples,
@@ -92,28 +94,28 @@ public struct HistorySummary: Sendable, Equatable {
     static func energyByDay(_ samples: [LoadSample], calendar: Calendar) -> [LocalDay: Energy] {
         var days: [LocalDay: Energy] = [:]
         for sample in samples {
-            days[LocalDay(containing: sample.timestamp, calendar: calendar), default: .zero].add(sample)
+            Energy.accumulate(&days[LocalDay(containing: sample.timestamp, calendar: calendar)], sample)
         }
         return days
     }
 
     static func hourOfDayMeans(_ samples: [LoadSample], calendar: Calendar) -> [Double?] {
-        var hours = [Energy](repeating: .zero, count: 24)
+        var hours = [Energy?](repeating: nil, count: 24)
         for sample in samples {
             let hour = calendar.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(sample.timestamp)))
-            hours[hour].add(sample)
+            Energy.accumulate(&hours[hour], sample)
         }
-        return hours.map(\.meanIfCovered)
+        return hours.map { $0?.averageWatts }
     }
 
     /// Buckets start at `from` (a multiple of `bucketSeconds`); a sample counts in the bucket it starts in.
     static func bucketMeans(_ samples: [LoadSample], from start: Int, bucketCount: Int, bucketSeconds: Int) -> [Double?] {
-        var buckets = [Energy](repeating: .zero, count: bucketCount)
+        var buckets = [Energy?](repeating: nil, count: bucketCount)
         for sample in samples where sample.timestamp >= start {
             let index = (sample.timestamp - start) / bucketSeconds
             guard index < bucketCount else { continue }
-            buckets[index].add(sample)
+            Energy.accumulate(&buckets[index], sample)
         }
-        return buckets.map(\.meanIfCovered)
+        return buckets.map { $0?.averageWatts }
     }
 }
