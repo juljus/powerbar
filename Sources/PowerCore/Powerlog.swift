@@ -163,13 +163,14 @@ public actor PowerlogStore {
         }
         let output = try file(partial) { try FileHandle(forWritingTo: partial) }
 
+        let gunzip = URL(fileURLWithPath: "/usr/bin/gunzip")
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/gunzip")
+        process.executableURL = gunzip
         process.arguments = ["-c", archive.path]
         process.standardOutput = output
         let stderr = Pipe()
         process.standardError = stderr
-        try file(archive) { try process.run() }
+        try file(gunzip) { try process.run() }
         let message = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         try file(partial) { try output.close() }
