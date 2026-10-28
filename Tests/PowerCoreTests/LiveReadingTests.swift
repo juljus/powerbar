@@ -77,17 +77,17 @@ private func properties(
     @Test func titleIsTheDrawRoundedBeforeChoosingDecimals() {
         let cases: [(Double, String)] = [(0.04, "0.0"), (4.24, "4.2"), (9.94, "9.9"), (9.96, "10"), (17.4, "17"), (99.6, "100")]
         for (watts, title) in cases {
-            #expect(MenuBarStatus.title(watts: watts) == title)
+            #expect(PowerFormat.value(watts) == title)
         }
     }
 
     @Test func systemPowerErrorShowsNoNumber() throws {
         let charging = try LiveReading(properties: properties(amperage: 500))
-        #expect(MenuBarStatus(systemPower: .failure(.serviceNotFound), battery: .success(charging)) == MenuBarStatus(title: "--", kind: .error))
+        #expect(MenuBarStatus(systemPower: .failure(.serviceNotFound), battery: .success(charging)) == MenuBarStatus(title: "--", kind: .systemPowerError))
     }
 
     @Test func batteryErrorKeepsTheNumberButMarksTheError() {
-        #expect(MenuBarStatus(systemPower: .success(17.4), battery: .failure(.serviceNotFound)) == MenuBarStatus(title: "17", kind: .error))
+        #expect(MenuBarStatus(systemPower: .success(17.4), battery: .failure(.serviceNotFound)) == MenuBarStatus(title: "17", kind: .batteryError))
     }
 }
 

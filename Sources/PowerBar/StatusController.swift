@@ -82,7 +82,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         switch status.kind {
         case .normal: break
         case .drainingOnCharger: attributes[.foregroundColor] = NSColor.systemOrange
-        case .error: attributes[.foregroundColor] = NSColor.systemRed
+        case .systemPowerError, .batteryError: attributes[.foregroundColor] = NSColor.systemRed
         }
         button.attributedTitle = NSAttributedString(string: status.title, attributes: attributes)
         button.setAccessibilityLabel(Self.accessibilityLabel(status))
@@ -92,7 +92,8 @@ final class StatusController: NSObject, NSMenuDelegate {
         switch status.kind {
         case .normal: "System power draw \(status.title) watts"
         case .drainingOnCharger: "System power draw \(status.title) watts, battery draining on the charger"
-        case .error: "Power reading failed, open the menu for details"
+        case .systemPowerError: "System power reading failed, open the menu for details"
+        case .batteryError: "System power draw \(status.title) watts, battery reading failed"
         }
     }
 

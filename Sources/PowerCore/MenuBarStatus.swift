@@ -3,7 +3,10 @@ public struct MenuBarStatus: Sendable, Equatable {
     public enum Kind: Sendable, Equatable {
         case normal
         case drainingOnCharger
-        case error
+        /// The SMC read failed, so there is no number.
+        case systemPowerError
+        /// The battery read failed; the number still stands.
+        case batteryError
     }
 
     public let title: String
@@ -16,18 +19,13 @@ public struct MenuBarStatus: Sendable, Equatable {
 
     public init(systemPower: Result<Double, SMCError>, battery: Result<LiveReading, LiveReadingError>) {
         guard case .success(let watts) = systemPower else {
-            self.init(title: "--", kind: .error)
+            self.init(title: "--", kind: .systemPowerError)
             return
         }
         let kind: Kind = switch battery {
         case .success(let reading): reading.isDrainingOnCharger ? .drainingOnCharger : .normal
-        case .failure: .error
+        case .failure: .batteryError
         }
-        self.init(title: Self.title(watts: watts), kind: kind)
-    }
-
-    /// The draw without a unit: one decimal below 10 W, whole watts from 10 W up.
-    static func title(watts: Double) -> String {
-        PowerFormat.value(watts)
+        self.init(title: PowerFormat.value(watts), kind: kind)
     }
 }
