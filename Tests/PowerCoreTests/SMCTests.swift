@@ -1,0 +1,60 @@
+import Testing
+@testable import PowerCore
+
+@Suite struct FourCCTests {
+    @Test func encodesBigEndianASCII() {
+        #expect(FourCC.encode("PSTR") == 0x5053_5452)
+    }
+
+    @Test func decodesBackToTheKey() {
+        #expect(FourCC.decode(0x666C_7420) == "flt ")
+        #expect(FourCC.decode(FourCC.encode("PDTR")) == "PDTR")
+    }
+}
+
+@Suite struct SMCDecodeTests {
+    @Test func keyDataMatchesTheUserClientLayout() {
+        #expect(MemoryLayout<SMCKeyData>.stride == 80)
+    }
+
+    @Test func float32IsLittleEndian() throws {
+        let bytes = withUnsafeBytes(of: Float32(7.07).bitPattern.littleEndian) { Array($0) }
+        #expect(try SMCDecode.float32(bytes, key: "PSTR") == Float32(7.07))
+    }
+
+    @Test func float32NeedsFourBytes() {
+        #expect(throws: SMCError.unexpectedSize(key: "PSTR", size: 2)) {
+            try SMCDecode.float32([0, 0], key: "PSTR")
+        }
+    }
+}
+
+@Suite struct RollingMeanTests {
+    private let start = ContinuousClock.now
+
+    private func at(_ seconds: Double) -> ContinuousClock.Instant {
+        start.advanced(by: .seconds(seconds))
+    }
+
+    @Test func meanOfSamplesInsideTheWindow() {
+        var window = RollingMean(window: .seconds(3))
+        _ = window.add(6, at: at(0))
+        _ = window.add(9, at: at(1))
+        #expect(window.add(12, at: at(2)) == 9)
+    }
+
+    @Test func samplesOlderThanTheWindowDrop() {
+        var window = RollingMean(window: .seconds(3))
+        for (second, watts) in [(0.0, 100.0), (1, 6), (2, 9)] {
+            _ = window.add(watts, at: at(second))
+        }
+        #expect(window.add(12, at: at(3)) == 9)
+    }
+
+    @Test func aGapLeavesOnlyTheNewSample() {
+        var window = RollingMean(window: .seconds(3))
+        _ = window.add(50, at: at(0))
+        _ = window.add(50, at: at(1))
+        #expect(window.add(7, at: at(30)) == 7)
+    }
+}
