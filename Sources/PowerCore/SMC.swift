@@ -7,6 +7,7 @@ public enum SMCError: Error, Equatable, CustomStringConvertible {
     case result(key: String, code: UInt8)
     case unexpectedType(key: String, type: String)
     case unexpectedSize(key: String, size: Int)
+    case notFinite(key: String)
 
     public var description: String {
         switch self {
@@ -16,6 +17,7 @@ public enum SMCError: Error, Equatable, CustomStringConvertible {
         case .result(let key, let code): "SMC key \(key): SMC result \(code)"
         case .unexpectedType(let key, let type): "SMC key \(key) has type \"\(type)\", expected \"flt \""
         case .unexpectedSize(let key, let size): "SMC key \(key) has \(size) bytes, expected 4"
+        case .notFinite(let key): "SMC key \(key) is not a finite number"
         }
     }
 }
@@ -39,7 +41,9 @@ public enum SMCDecode {
     public static func float32(_ bytes: [UInt8], key: String) throws(SMCError) -> Float32 {
         guard bytes.count == 4 else { throw .unexpectedSize(key: key, size: bytes.count) }
         let bits = bytes.reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-        return Float32(bitPattern: bits)
+        let value = Float32(bitPattern: bits)
+        guard value.isFinite else { throw .notFinite(key: key) }
+        return value
     }
 }
 
@@ -56,6 +60,7 @@ struct SMCKeyData {
     var version = Version()
     var powerLimit = PowerLimit()
     var keyInfo = KeyInfo()
+    // Lands in KeyInfo's tail padding (size 9, stride 12), so `result` sits at offset 40 as in the C struct.
     var padding: UInt16 = 0
     var result: UInt8 = 0
     var status: UInt8 = 0

@@ -15,11 +15,24 @@ import Testing
 @Suite struct SMCDecodeTests {
     @Test func keyDataMatchesTheUserClientLayout() {
         #expect(MemoryLayout<SMCKeyData>.stride == 80)
+        #expect(MemoryLayout<SMCKeyData>.offset(of: \.keyInfo) == 28)
+        #expect(MemoryLayout<SMCKeyData>.offset(of: \.result) == 40)
+        #expect(MemoryLayout<SMCKeyData>.offset(of: \.status) == 41)
+        #expect(MemoryLayout<SMCKeyData>.offset(of: \.command) == 42)
+        #expect(MemoryLayout<SMCKeyData>.offset(of: \.data32) == 44)
+        #expect(MemoryLayout<SMCKeyData>.offset(of: \.bytes) == 48)
     }
 
     @Test func float32IsLittleEndian() throws {
         let bytes = withUnsafeBytes(of: Float32(7.07).bitPattern.littleEndian) { Array($0) }
         #expect(try SMCDecode.float32(bytes, key: "PSTR") == Float32(7.07))
+    }
+
+    @Test func nonFiniteValueIsAnError() {
+        let bytes = withUnsafeBytes(of: Float32.nan.bitPattern.littleEndian) { Array($0) }
+        #expect(throws: SMCError.notFinite(key: "PSTR")) {
+            try SMCDecode.float32(bytes, key: "PSTR")
+        }
     }
 
     @Test func float32NeedsFourBytes() {
