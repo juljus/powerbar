@@ -5,11 +5,11 @@ public enum PowerFormat {
         "\(magnitude(watts)) W"
     }
 
-    /// Signed battery flow: "+" charging, minus sign draining.
+    /// Signed battery flow with its direction, e.g. "+3.2 W charging".
     public static func flow(_ watts: Double) -> String {
         let text = String(format: "%.1f", abs(watts))
-        guard text != "0.0" else { return "0.0 W" }
-        return "\(watts > 0 ? "+" : "\u{2212}")\(text) W"
+        guard text != "0.0" else { return "0.0 W idle" }
+        return watts > 0 ? "+\(text) W charging" : "\u{2212}\(text) W draining"
     }
 
     public static func wattHours(_ wattHours: Double) -> String {

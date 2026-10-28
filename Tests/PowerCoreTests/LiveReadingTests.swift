@@ -67,10 +67,10 @@ private func properties(
         #expect(PowerFormat.watts(0) == "0.0 W")
     }
 
-    @Test func flowIsSignedWithOneDecimal() {
-        #expect(PowerFormat.flow(3.24) == "+3.2 W")
-        #expect(PowerFormat.flow(-12.47) == "\u{2212}12.5 W")
-        #expect(PowerFormat.flow(-0.04) == "0.0 W")
+    @Test func flowIsSignedWithOneDecimalAndNamesTheDirection() {
+        #expect(PowerFormat.flow(3.24) == "+3.2 W charging")
+        #expect(PowerFormat.flow(-12.47) == "\u{2212}12.5 W draining")
+        #expect(PowerFormat.flow(-0.04) == "0.0 W idle")
     }
 
     @Test func wattHoursUseOneDecimalBelowTen() {
