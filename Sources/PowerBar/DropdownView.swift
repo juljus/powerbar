@@ -5,6 +5,8 @@ struct DropdownView: View {
     static let width: CGFloat = 300
 
     let model: PowerModel
+    /// Reports the content's size whenever it changes, such as when the history arrives.
+    let onSize: @MainActor (CGSize) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -22,6 +24,8 @@ struct DropdownView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(width: Self.width, alignment: .leading)
+        .fixedSize()
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { onSize($0) }
     }
 }
 

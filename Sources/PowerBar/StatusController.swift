@@ -40,7 +40,10 @@ final class StatusController: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         pollLive()
         model.reloadHistory()
-        let dropdown = MenuItemHostingView(rootView: DropdownView(model: model))
+        // Menus lay out item views by their frame, so the frame follows the SwiftUI content's size.
+        let dropdown = NSHostingView(rootView: DropdownView(model: model) { [weak self] size in
+            self?.dropdownItem.view?.setFrameSize(size)
+        })
         dropdown.setFrameSize(dropdown.fittingSize)
         dropdownItem.view = dropdown
         liveTimer?.invalidate()
@@ -112,13 +115,5 @@ final class StatusController: NSObject, NSMenuDelegate {
         }
         guard let color else { return image }
         return image.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color]))!
-    }
-}
-
-/// Menus lay out item views by their frame, so the frame follows the SwiftUI content's size.
-private final class MenuItemHostingView<Content: View>: NSHostingView<Content> {
-    override func invalidateIntrinsicContentSize() {
-        super.invalidateIntrinsicContentSize()
-        setFrameSize(fittingSize)
     }
 }
