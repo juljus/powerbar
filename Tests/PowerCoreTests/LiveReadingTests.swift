@@ -52,6 +52,14 @@ private func properties(
         }
     }
 
+    @Test func wrongTypeIsAnError() {
+        var props = properties()
+        props["ExternalConnected"] = "Yes"
+        #expect(throws: LiveReadingError.wrongType("ExternalConnected")) {
+            try LiveReading(properties: props)
+        }
+    }
+
     @Test func pluggedInWithoutAdapterWattsIsAnError() {
         #expect(throws: LiveReadingError.missing("AdapterDetails.Watts")) {
             try LiveReading(properties: properties(adapter: ["Description": "usb brick"]))
@@ -59,7 +67,37 @@ private func properties(
     }
 }
 
+@Suite struct MenuBarStatusTests {
+    @Test func showsDrawAndFlagsDrainingOnCharger() throws {
+        let draining = try LiveReading(properties: properties())
+        #expect(MenuBarStatus(live: .success(draining)) == MenuBarStatus(title: "16 W", kind: .drainingOnCharger))
+        let charging = try LiveReading(properties: properties(amperage: 500))
+        #expect(MenuBarStatus(live: .success(charging)) == MenuBarStatus(title: "16 W", kind: .normal))
+    }
+
+    @Test func readErrorShowsNoNumber() {
+        #expect(MenuBarStatus(live: .failure(.serviceNotFound)) == MenuBarStatus(title: "--", kind: .error))
+    }
+}
+
 @Suite struct PowerFormatTests {
+    @Test func chargerNamesRatingSourceAndDelivery() {
+        #expect(PowerFormat.charger(Charger(ratedWatts: 8, name: "usb brick", inputWatts: 3.96)) == "8 W usb brick, delivering 4.0 W")
+        #expect(PowerFormat.charger(Charger(ratedWatts: 96, name: nil, inputWatts: 40.2)) == "96 W, delivering 40 W")
+        #expect(PowerFormat.charger(nil) == "not connected")
+    }
+
+    @Test func drainExplanationOnlyWhenDrainingOnCharger() throws {
+        let draining = try LiveReading(properties: properties())
+        #expect(PowerFormat.drainExplanation(draining) == "On the charger, but it delivers 6.1 W of the 16 W draw, so the battery covers the rest.")
+        #expect(PowerFormat.drainExplanation(try LiveReading(properties: properties(amperage: 500))) == nil)
+    }
+
+    @Test func valueUsesOneDecimalBelowTen() {
+        #expect(PowerFormat.value(38.7) == "39")
+        #expect(PowerFormat.value(4.26) == "4.3")
+    }
+
     @Test func wattsUseOneDecimalBelowTen() {
         #expect(PowerFormat.watts(17.09) == "17 W")
         #expect(PowerFormat.watts(8.44) == "8.4 W")
