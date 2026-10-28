@@ -48,12 +48,16 @@ private func sample(_ t: Int, _ watts: Double, _ seconds: Int = 60) -> LoadSampl
     @Test func daylightSavingEndGivesA25HourDayAndHourThreeTwice() {
         // 2026-10-25 in Tallinn: 04:00 EEST falls back to 03:00 EET.
         let dayStart = 1_792_875_600
-        let samples = stride(from: dayStart, to: dayStart + 25 * 3600, by: 120).map { sample($0, 10, 120) }
+        let secondHourThree = (dayStart + 4 * 3600)..<(dayStart + 5 * 3600)
+        let samples = stride(from: dayStart, to: dayStart + 25 * 3600, by: 120).map {
+            sample($0, secondHourThree.contains($0) ? 30 : 10, 120)
+        }
         let days = HistorySummary.energyByDay(samples, calendar: tallinn)
         #expect(days.count == 1)
         #expect(days[LocalDay(year: 2026, month: 10, day: 25)]?.coveredSeconds == 25 * 3600)
-        let hourThree = samples.filter { tallinn.component(.hour, from: Date(timeIntervalSince1970: TimeInterval($0.timestamp))) == 3 }
-        #expect(hourThree.count == 60)
+        let profile = HistorySummary.hourOfDayMeans(samples, calendar: tallinn)
+        #expect(profile[3] == 20)
+        #expect(profile[4] == 10)
     }
 
     @Test func hourOfDayMeansAreTimeWeightedAndEmptyHoursAreNil() {
