@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import PowerCore
+
+/// Shaped like `IORegistryEntryCreateCFProperties` output for `AppleSmartBattery`.
+private func properties(
+    external: Bool = true,
+    amperage: NSNumber = NSNumber(value: UInt64(18_446_744_073_709_550_544)),
+    adapter: [String: Any] = ["Watts": 8, "Description": "usb brick"]
+) -> [String: Any] {
+    [
+        "PowerTelemetryData": ["SystemLoad": 16425, "SystemPowerIn": 6100],
+        "AdapterDetails": adapter,
+        "ExternalConnected": external,
+        "CurrentCapacity": 60,
+        "Voltage": 11635,
+        "InstantAmperage": amperage,
+    ]
+}
+
+@Suite struct LiveReadingTests {
+    @Test func parsesTelemetryAndWrappedNegativeAmperage() throws {
+        let reading = try LiveReading(properties: properties())
+        #expect(reading.systemLoadWatts == 16.425)
+        #expect(reading.batteryPercent == 60)
+        #expect(abs(reading.batteryFlowWatts - 11635.0 * -1072 / 1e6) < 1e-9)
+        #expect(reading.charger == Charger(ratedWatts: 8, name: "usb brick", inputWatts: 6.1))
+    }
+
+    @Test func drainingOnChargerWhenBatteryGivesUpMoreThanOneWatt() throws {
+        #expect(try LiveReading(properties: properties()).isDrainingOnCharger)
+        #expect(try !LiveReading(properties: properties(amperage: -50)).isDrainingOnCharger)
+        #expect(try !LiveReading(properties: properties(amperage: 500)).isDrainingOnCharger)
+        #expect(try !LiveReading(properties: properties(external: false)).isDrainingOnCharger)
+    }
+
+    @Test func noChargerWhenUnplugged() throws {
+        let reading = try LiveReading(properties: properties(external: false, adapter: ["FamilyCode": 0]))
+        #expect(reading.charger == nil)
+    }
+
+    @Test func chargerWithoutDescriptionHasNoName() throws {
+        let reading = try LiveReading(properties: properties(adapter: ["Watts": 96]))
+        #expect(reading.charger == Charger(ratedWatts: 96, name: nil, inputWatts: 6.1))
+    }
+
+    @Test func missingKeyIsAnError() {
+        var props = properties()
+        props["PowerTelemetryData"] = ["SystemPowerIn": 6100]
+        #expect(throws: LiveReadingError.missing("PowerTelemetryData.SystemLoad")) {
+            try LiveReading(properties: props)
+        }
+    }
+
+    @Test func pluggedInWithoutAdapterWattsIsAnError() {
+        #expect(throws: LiveReadingError.missing("AdapterDetails.Watts")) {
+            try LiveReading(properties: properties(adapter: ["Description": "usb brick"]))
+        }
+    }
+}
+
+@Suite struct PowerFormatTests {
+    @Test func wattsUseOneDecimalBelowTen() {
+        #expect(PowerFormat.watts(17.09) == "17 W")
+        #expect(PowerFormat.watts(8.44) == "8.4 W")
+        #expect(PowerFormat.watts(9.96) == "10 W")
+        #expect(PowerFormat.watts(0) == "0.0 W")
+    }
+
+    @Test func flowIsSignedWithOneDecimal() {
+        #expect(PowerFormat.flow(3.24) == "+3.2 W")
+        #expect(PowerFormat.flow(-12.47) == "\u{2212}12.5 W")
+        #expect(PowerFormat.flow(-0.04) == "0.0 W")
+    }
+
+    @Test func wattHoursUseOneDecimalBelowTen() {
+        #expect(PowerFormat.wattHours(123.4) == "123 Wh")
+        #expect(PowerFormat.wattHours(4.26) == "4.3 Wh")
+    }
+}
