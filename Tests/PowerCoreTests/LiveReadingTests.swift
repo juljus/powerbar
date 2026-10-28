@@ -70,9 +70,16 @@ private func properties(
 @Suite struct MenuBarStatusTests {
     @Test func showsDrawAndFlagsDrainingOnCharger() throws {
         let draining = try LiveReading(properties: properties())
-        #expect(MenuBarStatus(live: .success(draining)) == MenuBarStatus(title: "16 W", kind: .drainingOnCharger))
+        #expect(MenuBarStatus(live: .success(draining)) == MenuBarStatus(title: "16", kind: .drainingOnCharger))
         let charging = try LiveReading(properties: properties(amperage: 500))
-        #expect(MenuBarStatus(live: .success(charging)) == MenuBarStatus(title: "16 W", kind: .normal))
+        #expect(MenuBarStatus(live: .success(charging)) == MenuBarStatus(title: "16", kind: .normal))
+    }
+
+    @Test func titleIsTheDrawRoundedBeforeChoosingDecimals() {
+        let cases: [(Double, String)] = [(0.04, "0.0"), (4.24, "4.2"), (9.94, "9.9"), (9.96, "10"), (17.4, "17"), (99.6, "100")]
+        for (watts, title) in cases {
+            #expect(MenuBarStatus.title(watts: watts) == title)
+        }
     }
 
     @Test func readErrorShowsNoNumber() {
