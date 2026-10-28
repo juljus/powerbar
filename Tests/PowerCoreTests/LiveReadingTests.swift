@@ -9,7 +9,7 @@ private func properties(
     adapter: [String: Any] = ["Watts": 8, "Description": "usb brick"]
 ) -> [String: Any] {
     [
-        "PowerTelemetryData": ["SystemLoad": 16425, "SystemPowerIn": 6100],
+        "PowerTelemetryData": ["SystemPowerIn": 6100],
         "AdapterDetails": adapter,
         "ExternalConnected": external,
         "CurrentCapacity": 60,
@@ -21,7 +21,6 @@ private func properties(
 @Suite struct LiveReadingTests {
     @Test func parsesTelemetryAndWrappedNegativeAmperage() throws {
         let reading = try LiveReading(properties: properties())
-        #expect(reading.systemLoadWatts == 16.425)
         #expect(reading.batteryPercent == 60)
         #expect(abs(reading.batteryFlowWatts - 11635.0 * -1072 / 1e6) < 1e-9)
         #expect(reading.charger == Charger(ratedWatts: 8, name: "usb brick", inputWatts: 6.1))
@@ -46,8 +45,8 @@ private func properties(
 
     @Test func missingKeyIsAnError() {
         var props = properties()
-        props["PowerTelemetryData"] = ["SystemPowerIn": 6100]
-        #expect(throws: LiveReadingError.missing("PowerTelemetryData.SystemLoad")) {
+        props["PowerTelemetryData"] = [String: Any]()
+        #expect(throws: LiveReadingError.missing("PowerTelemetryData.SystemPowerIn")) {
             try LiveReading(properties: props)
         }
     }
@@ -68,11 +67,11 @@ private func properties(
 }
 
 @Suite struct MenuBarStatusTests {
-    @Test func showsDrawAndFlagsDrainingOnCharger() throws {
+    @Test func showsTheSystemPowerAndFlagsDrainingOnCharger() throws {
         let draining = try LiveReading(properties: properties())
-        #expect(MenuBarStatus(live: .success(draining)) == MenuBarStatus(title: "16", kind: .drainingOnCharger))
+        #expect(MenuBarStatus(systemPower: .success(17.4), battery: .success(draining)) == MenuBarStatus(title: "17", kind: .drainingOnCharger))
         let charging = try LiveReading(properties: properties(amperage: 500))
-        #expect(MenuBarStatus(live: .success(charging)) == MenuBarStatus(title: "16", kind: .normal))
+        #expect(MenuBarStatus(systemPower: .success(4.24), battery: .success(charging)) == MenuBarStatus(title: "4.2", kind: .normal))
     }
 
     @Test func titleIsTheDrawRoundedBeforeChoosingDecimals() {
@@ -82,8 +81,13 @@ private func properties(
         }
     }
 
-    @Test func readErrorShowsNoNumber() {
-        #expect(MenuBarStatus(live: .failure(.serviceNotFound)) == MenuBarStatus(title: "--", kind: .error))
+    @Test func systemPowerErrorShowsNoNumber() throws {
+        let charging = try LiveReading(properties: properties(amperage: 500))
+        #expect(MenuBarStatus(systemPower: .failure(.serviceNotFound), battery: .success(charging)) == MenuBarStatus(title: "--", kind: .error))
+    }
+
+    @Test func batteryErrorKeepsTheNumberButMarksTheError() {
+        #expect(MenuBarStatus(systemPower: .success(17.4), battery: .failure(.serviceNotFound)) == MenuBarStatus(title: "17", kind: .error))
     }
 }
 
@@ -96,7 +100,7 @@ private func properties(
 
     @Test func drainExplanationOnlyWhenDrainingOnCharger() throws {
         let draining = try LiveReading(properties: properties())
-        #expect(PowerFormat.drainExplanation(draining) == "On the charger, but it delivers 6.1 W of the 16 W draw, so the battery covers the rest.")
+        #expect(PowerFormat.drainExplanation(draining) == "On the charger, but it delivers only 6.1 W, so the battery still drains 12 W.")
         #expect(PowerFormat.drainExplanation(try LiveReading(properties: properties(amperage: 500))) == nil)
     }
 

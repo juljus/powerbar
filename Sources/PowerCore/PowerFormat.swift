@@ -25,7 +25,7 @@ public enum PowerFormat {
     /// Why the battery drains although the charger is connected; nil when it does not.
     public static func drainExplanation(_ reading: LiveReading) -> String? {
         guard reading.isDrainingOnCharger, let charger = reading.charger else { return nil }
-        return "On the charger, but it delivers \(watts(charger.inputWatts)) of the \(watts(reading.systemLoadWatts)) draw, so the battery covers the rest."
+        return "On the charger, but it delivers only \(watts(charger.inputWatts)), so the battery still drains \(watts(-reading.batteryFlowWatts))."
     }
 
     /// One decimal below 10, whole numbers above.

@@ -33,7 +33,6 @@ public struct LiveReading: Sendable, Equatable {
     static let drainThresholdWatts = 1.0
     static let propertyKeys = ["PowerTelemetryData", "AdapterDetails", "ExternalConnected", "CurrentCapacity", "Voltage", "InstantAmperage"]
 
-    public let systemLoadWatts: Double
     public let batteryPercent: Int
     /// Positive while the battery charges, negative while it drains.
     public let batteryFlowWatts: Double
@@ -44,21 +43,19 @@ public struct LiveReading: Sendable, Equatable {
 
     /// `properties` are `AppleSmartBattery` registry properties.
     public init(properties: [String: Any]) throws(LiveReadingError) {
-        let telemetry: [String: Any] = try Self.value(properties, "PowerTelemetryData")
-        let systemLoad: NSNumber = try Self.value(telemetry, "SystemLoad", path: "PowerTelemetryData.")
         let voltage: NSNumber = try Self.value(properties, "Voltage")
         // A signed 64-bit value; `int64Value` undoes the unsigned wrap-around some readers show.
         let amperage: NSNumber = try Self.value(properties, "InstantAmperage")
         let percent: NSNumber = try Self.value(properties, "CurrentCapacity")
         let external: Bool = try Self.value(properties, "ExternalConnected")
 
-        systemLoadWatts = systemLoad.doubleValue / 1000
         batteryPercent = percent.intValue
         batteryFlowWatts = voltage.doubleValue * Double(amperage.int64Value) / 1e6
         guard external else {
             charger = nil
             return
         }
+        let telemetry: [String: Any] = try Self.value(properties, "PowerTelemetryData")
         let adapter: [String: Any] = try Self.value(properties, "AdapterDetails")
         let watts: NSNumber = try Self.value(adapter, "Watts", path: "AdapterDetails.")
         let powerIn: NSNumber = try Self.value(telemetry, "SystemPowerIn", path: "PowerTelemetryData.")
