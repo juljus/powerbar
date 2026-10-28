@@ -10,7 +10,7 @@ struct DropdownView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            NowSection(live: model.live)
+            NowSection(systemPower: model.systemPower, battery: model.live)
             Divider()
             switch model.history {
             case nil:
@@ -30,20 +30,26 @@ struct DropdownView: View {
 }
 
 private struct NowSection: View {
-    let live: Result<LiveReading, LiveReadingError>
+    let systemPower: Result<Double, SMCError>
+    let battery: Result<LiveReading, LiveReadingError>
 
     var body: some View {
-        switch live {
-        case .failure(let error):
-            ErrorText(title: "Cannot read the battery", message: error.description)
-        case .success(let reading):
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            switch systemPower {
+            case .failure(let error):
+                ErrorText(title: "Cannot read the system power", message: error.description)
+            case .success(let watts):
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(PowerFormat.watts(reading.systemLoadWatts))
+                    Text(PowerFormat.watts(watts))
                         .font(.system(size: 26, weight: .semibold))
                         .monospacedDigit()
                     Text("system draw").foregroundStyle(.secondary)
                 }
+            }
+            switch battery {
+            case .failure(let error):
+                ErrorText(title: "Cannot read the battery", message: error.description)
+            case .success(let reading):
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
                     GridRow {
                         Text("Charger").foregroundStyle(.secondary)
@@ -57,8 +63,8 @@ private struct NowSection: View {
                 .monospacedDigit()
                 if let explanation = PowerFormat.drainExplanation(reading) {
                     Label(explanation, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

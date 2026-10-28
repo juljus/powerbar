@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 final class StatusController: NSObject, NSMenuDelegate {
+    private static let systemPowerSeconds: TimeInterval = 1
     private static let closedPollSeconds: TimeInterval = 5
     private static let openPollSeconds: TimeInterval = 2
     private static let historySeconds: TimeInterval = 300
@@ -11,6 +12,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     private let model = PowerModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let dropdownItem = NSMenuItem()
+    private var systemPowerTimer: Timer?
     private var liveTimer: Timer?
     private var historyTimer: Timer?
     private var shownStatus: MenuBarStatus?
@@ -28,8 +30,12 @@ final class StatusController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
 
         updateTitle()
+        systemPowerTimer = schedule(every: Self.systemPowerSeconds) { $0.sampleSystemPower() }
         liveTimer = schedule(every: Self.closedPollSeconds) { $0.pollLive() }
         model.reloadHistory()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(willTerminate), name: NSApplication.willTerminateNotification, object: nil
+        )
     }
 
     /// The SwiftUI dropdown exists only while the menu is open, so a closed menu costs no rendering or graphics memory.
@@ -55,6 +61,11 @@ final class StatusController: NSObject, NSMenuDelegate {
         liveTimer = schedule(every: Self.closedPollSeconds) { $0.pollLive() }
     }
 
+    private func sampleSystemPower() {
+        model.sampleSystemPower()
+        updateTitle()
+    }
+
     private func pollLive() {
         model.pollLive()
         updateTitle()
@@ -62,7 +73,7 @@ final class StatusController: NSObject, NSMenuDelegate {
 
     /// Skips unchanged statuses: every title change redraws the menu bar item's snapshot.
     private func updateTitle() {
-        let status = MenuBarStatus(live: model.live)
+        let status = MenuBarStatus(systemPower: model.systemPower, battery: model.live)
         guard status != shownStatus, let button = statusItem.button else { return }
         shownStatus = status
         var attributes: [NSAttributedString.Key: Any] = [
@@ -81,7 +92,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         switch status.kind {
         case .normal: "System power draw \(status.title) watts"
         case .drainingOnCharger: "System power draw \(status.title) watts, battery draining on the charger"
-        case .error: "Battery reading failed"
+        case .error: "Power reading failed, open the menu for details"
         }
     }
 
@@ -96,6 +107,11 @@ final class StatusController: NSObject, NSMenuDelegate {
         timer.tolerance = seconds / 5
         RunLoop.main.add(timer, forMode: .common)
         return timer
+    }
+
+    @objc private func willTerminate() {
+        systemPowerTimer?.invalidate()
+        model.close()
     }
 
     @objc private func quit() {
