@@ -118,6 +118,31 @@ private func setNanosecondModificationTime(_ url: URL, seconds: Int, nanoseconds
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.cache.path).isEmpty)
     }
 
+    @Test func corruptArchiveIsAGunzipErrorAndLeavesNoCacheFile() async throws {
+        let fixture = try Fixture()
+        try Data("not gzip".utf8).write(to: fixture.archives.appendingPathComponent("powerlog_a.PLSQL.gz"))
+        try makeDatabase(at: fixture.batteryLife.appendingPathComponent("CurrentPowerlog.PLSQL"), timestamps: [600], amperage: -1000)
+        await #expect {
+            try await fixture.store().loadRows()
+        } throws: { error in
+            guard case PowerlogError.gunzip = error else { return false }
+            return true
+        }
+        #expect(!FileManager.default.fileExists(atPath: fixture.cache.appendingPathComponent("powerlog_a.PLSQL").path))
+    }
+
+    @Test func missingArchivesDirectoryIsAFileError() async throws {
+        let fixture = try Fixture()
+        try FileManager.default.removeItem(at: fixture.archives)
+        try makeDatabase(at: fixture.batteryLife.appendingPathComponent("CurrentPowerlog.PLSQL"), timestamps: [600], amperage: -1000)
+        await #expect {
+            try await fixture.store().loadRows()
+        } throws: { error in
+            guard case PowerlogError.file(let path, _) = error else { return false }
+            return path == fixture.archives.path
+        }
+    }
+
     @Test func missingCurrentDatabaseIsAnError() async throws {
         let fixture = try Fixture()
         await #expect(throws: PowerlogError.self) {
