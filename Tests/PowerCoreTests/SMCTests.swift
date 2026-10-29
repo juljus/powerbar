@@ -71,3 +71,36 @@ import Testing
         #expect(window.add(7, at: at(30)) == 7)
     }
 }
+
+@Suite struct RetryGateTests {
+    private let start = ContinuousClock.now
+
+    private func at(_ seconds: Double) -> ContinuousClock.Instant {
+        start.advanced(by: .seconds(seconds))
+    }
+
+    @Test func aSingleFailureRetriesRightAway() {
+        var gate = RetryGate(backoff: .seconds(30))
+        #expect(gate.allows(at: at(0)))
+        gate.failed(at: at(0))
+        #expect(gate.allows(at: at(1)))
+    }
+
+    @Test func repeatedFailuresWaitForTheBackoff() {
+        var gate = RetryGate(backoff: .seconds(30))
+        gate.failed(at: at(0))
+        gate.failed(at: at(1))
+        #expect(!gate.allows(at: at(2)))
+        #expect(!gate.allows(at: at(30)))
+        #expect(gate.allows(at: at(31)))
+    }
+
+    @Test func successResetsTheBackoff() {
+        var gate = RetryGate(backoff: .seconds(30))
+        gate.failed(at: at(0))
+        gate.failed(at: at(1))
+        gate.succeeded()
+        gate.failed(at: at(2))
+        #expect(gate.allows(at: at(3)))
+    }
+}

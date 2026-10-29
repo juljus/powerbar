@@ -138,17 +138,28 @@ public final class SystemPowerMeter {
 
     private var source: (connection: SMCConnection, key: SMCFloatKey)?
     private var window = RollingMean(window: .seconds(3))
+    private var retry = RetryGate(backoff: .seconds(30))
+    private var lastError: SMCError?
 
     public init() {}
 
-    /// Reads `PSTR` once. A failure drops the connection, so the next sample reopens it.
+    /// Reads `PSTR` once. A failure drops the connection; it is reopened on the next sample,
+    /// then only every 30 s while failures persist, reporting the last error in between.
     public func sample() -> Result<Double, SMCError> {
+        let now = ContinuousClock.now
+        if let lastError, !retry.allows(at: now) {
+            return .failure(lastError)
+        }
         do {
             let source = try connected()
             let watts = try source.connection.read(source.key)
-            return .success(window.add(Double(watts), at: .now))
+            retry.succeeded()
+            lastError = nil
+            return .success(window.add(Double(watts), at: now))
         } catch {
             source = nil
+            retry.failed(at: now)
+            lastError = error
             return .failure(error)
         }
     }
