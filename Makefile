@@ -37,6 +37,6 @@ install: bundle stop
 uninstall: stop
 	rm -rf "$(APP)" "$(AGENT)"
 
-# Renders the dropdown with this Mac's live data after sampling for 30 s.
+# Renders the dropdown with this Mac's live data after sampling for 2 min, so the live chart is full.
 screenshot: build
-	"$$(swift build -c release --show-bin-path)/PowerBar" --snapshot docs/dropdown.png
+	"$$(swift build -c release --show-bin-path)/PowerBar" --snapshot docs/dropdown.png 120
