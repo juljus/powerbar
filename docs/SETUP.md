@@ -70,8 +70,8 @@ This stops PowerBar and removes `~/Applications/PowerBar.app` and the LaunchAgen
 | Symptom | Cause | Fix |
 |---|---|---|
 | Build fails with `plugin for module 'SwiftUIMacros' not found` | Building with the Command Line Tools | Build through `make`, or set `DEVELOPER_DIR` to Xcode as in step 1 |
-| Menu bar shows `--` in red | An SMC read failed | Open the menu; the error names the key. Only Apple Silicon is supported |
-| Red title, battery error in the menu | `AppleSmartBattery` could not be read | Expected on Macs without a battery; PowerBar targets MacBooks |
+| Menu bar shows `--` in red | An SMC read failed | Open the menu; the error names the key. Only Apple Silicon MacBooks are supported: desktops have no battery keys (`B0AC`, `B0AV`) |
+| Red number, battery gauge error in the menu | `AppleSmartBattery` could not be read | Check with `ioreg -rc AppleSmartBattery` (step 1) |
 | "Cannot read the power history" | `/private/var/db/powerlog` is missing or unreadable | Check with `ls /private/var/db/powerlog/Library/BatteryLife` |
 | Nothing in the menu bar after install | The menu bar is full and macOS hid the item | Quit other menu bar apps, or check the `launchctl print` output from step 4 |
 
