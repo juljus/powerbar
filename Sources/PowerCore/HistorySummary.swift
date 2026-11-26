@@ -57,7 +57,7 @@ public struct DayEnergy: Sendable, Equatable {
 
 /// What the dropdown charts show, computed from load samples at one instant.
 public struct HistorySummary: Sendable, Equatable {
-    static let bucketSeconds = 600
+    public static let bucketSeconds = 600
     static let bucketCount = 24 * 3600 / bucketSeconds
     static let profileDays = 7
 
@@ -66,6 +66,8 @@ public struct HistorySummary: Sendable, Equatable {
     public let today: Energy?
     /// Mean load per 10-minute bucket over the last 24 h, oldest first; nil where the log has no sample.
     public let last24h: [Double?]
+    /// Unix time the first `last24h` bucket starts.
+    public let last24hStart: Int
     /// Mean load per local hour of day over the last 7 days.
     public let hourProfile: [Double?]
     /// The last 7 local days, oldest first, ending with today.
@@ -77,9 +79,10 @@ public struct HistorySummary: Sendable, Equatable {
         today = byDay[todayKey]
         currentHour = calendar.component(.hour, from: Date(timeIntervalSince1970: TimeInterval(now)))
         let lastBucketStart = now / Self.bucketSeconds * Self.bucketSeconds
+        last24hStart = lastBucketStart - (Self.bucketCount - 1) * Self.bucketSeconds
         last24h = Self.bucketMeans(
             samples,
-            from: lastBucketStart - (Self.bucketCount - 1) * Self.bucketSeconds,
+            from: last24hStart,
             bucketCount: Self.bucketCount,
             bucketSeconds: Self.bucketSeconds
         )

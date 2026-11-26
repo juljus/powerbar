@@ -84,6 +84,7 @@ private func sample(_ t: Int, _ watts: Double, _ seconds: Int = 60) -> LoadSampl
         #expect(summary.today == Energy(wattSeconds: 20 * 60 + 30 * 60, coveredSeconds: 120))
 
         #expect(summary.last24h.count == 144)
+        #expect(summary.last24hStart == midnight + 12 * 3600 - 143 * 600)
         #expect(summary.last24h.last == 30)
         #expect(summary.last24h[0] == nil)
         #expect(summary.last24h.compactMap { $0 } == [10, 20, 30])

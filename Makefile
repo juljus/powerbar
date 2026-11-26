@@ -1,7 +1,5 @@
-TESTING_FW := /Library/Developer/CommandLineTools/Library/Developer/Frameworks
-TESTING_LIB := /Library/Developer/CommandLineTools/Library/Developer/usr/lib
-TEST_FLAGS := -Xswiftc -F$(TESTING_FW) -Xlinker -F$(TESTING_FW) \
-	-Xlinker -rpath -Xlinker $(TESTING_FW) -Xlinker -rpath -Xlinker $(TESTING_LIB)
+# SwiftUI's macros (such as @State) ship only with Xcode, not the Command Line Tools.
+export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
 LABEL := com.juljus.powerbar
 APP := $(HOME)/Applications/PowerBar.app
@@ -9,10 +7,10 @@ AGENT := $(HOME)/Library/LaunchAgents/$(LABEL).plist
 DOMAIN := gui/$(shell id -u)
 BUNDLE := .build/PowerBar.app
 
-.PHONY: test build bundle install uninstall stop
+.PHONY: test build bundle install uninstall stop screenshot
 
 test:
-	swift test $(TEST_FLAGS)
+	swift test
 
 build:
 	swift build -c release --product PowerBar
@@ -38,3 +36,7 @@ install: bundle stop
 
 uninstall: stop
 	rm -rf "$(APP)" "$(AGENT)"
+
+# Renders the dropdown with this Mac's live data after sampling for 30 s.
+screenshot: build
+	"$$(swift build -c release --show-bin-path)/PowerBar" --snapshot docs/dropdown.png

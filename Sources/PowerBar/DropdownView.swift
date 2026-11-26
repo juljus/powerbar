@@ -11,6 +11,7 @@ struct DropdownView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             NowSection(live: model.live)
+            LiveChart(points: model.recent.points, window: PowerModel.recentWindow)
             Divider()
             switch model.history {
             case nil:
@@ -123,13 +124,13 @@ private struct HistorySections: View {
                 }
             }
             Section("Last 24 h, 10-minute means") {
-                Sparkline(values: summary.last24h)
+                DayChart(summary: summary)
             }
             Section("Hour of day, 7-day average") {
-                HourProfile(values: summary.hourProfile, currentHour: summary.currentHour)
+                HourProfileChart(values: summary.hourProfile, currentHour: summary.currentHour)
             }
             Section("Energy per day, Wh") {
-                DayBars(days: summary.days)
+                DayEnergyChart(days: summary.days)
             }
         }
     }

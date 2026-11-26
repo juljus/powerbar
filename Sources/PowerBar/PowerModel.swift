@@ -4,8 +4,12 @@ import PowerCore
 
 @MainActor @Observable
 final class PowerModel {
+    static let recentWindow: TimeInterval = 120
+
     /// Refreshed once per second, the SMC's own refresh rate.
     private(set) var live: Result<LiveReading, SMCError>
+    /// System draw over the last `recentWindow`, for the live chart.
+    private(set) var recent = RecentSeries(window: PowerModel.recentWindow)
     /// Nil until the first history load finishes.
     private(set) var history: Result<HistorySummary, PowerlogError>?
 
@@ -27,6 +31,9 @@ final class PowerModel {
 
     func tick() {
         live = Self.read(meter: meter, gauge: gauge)
+        if case .success(let reading) = live {
+            recent.append(reading.systemWatts, at: Date())
+        }
     }
 
     /// Closes the SMC connection.
@@ -47,6 +54,11 @@ final class PowerModel {
             history = await Self.summarize(store)
             historyLoad = nil
         }
+    }
+
+    /// Waits for a running history load, if any.
+    func historyLoaded() async {
+        await historyLoad?.value
     }
 
     @concurrent
