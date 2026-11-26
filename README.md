@@ -17,7 +17,7 @@ The number turns orange if your battery is draining even though a charger is plu
 ## Install
 
 ```sh
-git clone https://github.com/<you>/powerbar.git
+git clone https://github.com/juljus/powerbar.git
 cd powerbar
 make install
 ```
