@@ -5,7 +5,7 @@ public struct MenuBarStatus: Sendable, Equatable {
         case drainingOnCharger
         /// The SMC read failed, so there is no number.
         case systemPowerError
-        /// The battery read failed; the number still stands.
+        /// The battery gauge read failed; the number still stands.
         case batteryError
     }
 
@@ -17,15 +17,16 @@ public struct MenuBarStatus: Sendable, Equatable {
         self.kind = kind
     }
 
-    public init(systemPower: Result<Double, SMCError>, battery: Result<LiveReading, LiveReadingError>) {
-        guard case .success(let watts) = systemPower else {
+    public init(_ live: Result<LiveReading, SMCError>) {
+        guard case .success(let reading) = live else {
             self.init(title: "--", kind: .systemPowerError)
             return
         }
-        let kind: Kind = switch battery {
-        case .success(let reading): reading.isDrainingOnCharger ? .drainingOnCharger : .normal
-        case .failure: .batteryError
+        let kind: Kind = if case .failure = reading.batteryPercent {
+            .batteryError
+        } else {
+            reading.isDrainingOnCharger ? .drainingOnCharger : .normal
         }
-        self.init(title: PowerFormat.value(watts), kind: kind)
+        self.init(title: PowerFormat.value(reading.systemWatts), kind: kind)
     }
 }

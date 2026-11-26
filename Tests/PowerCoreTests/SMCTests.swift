@@ -25,20 +25,39 @@ import Testing
 
     @Test func float32IsLittleEndian() throws {
         let bytes = withUnsafeBytes(of: Float32(7.07).bitPattern.littleEndian) { Array($0) }
-        #expect(try SMCDecode.float32(bytes, key: "PSTR") == Float32(7.07))
+        #expect(try SMCDecode.value(bytes, as: .float32, key: "PSTR") == Double(Float32(7.07)))
+    }
+
+    @Test func signed16IsLittleEndian() throws {
+        let bytes = withUnsafeBytes(of: Int16(-811).littleEndian) { Array($0) }
+        #expect(try SMCDecode.value(bytes, as: .signed16, key: "B0AC") == -811)
+    }
+
+    @Test func unsigned16IsLittleEndian() throws {
+        let bytes = withUnsafeBytes(of: UInt16(11432).littleEndian) { Array($0) }
+        #expect(try SMCDecode.value(bytes, as: .unsigned16, key: "B0AV") == 11432)
     }
 
     @Test func nonFiniteValueIsAnError() {
         let bytes = withUnsafeBytes(of: Float32.nan.bitPattern.littleEndian) { Array($0) }
         #expect(throws: SMCError.notFinite(key: "PSTR")) {
-            try SMCDecode.float32(bytes, key: "PSTR")
+            try SMCDecode.value(bytes, as: .float32, key: "PSTR")
         }
     }
 
-    @Test func float32NeedsFourBytes() {
-        #expect(throws: SMCError.unexpectedSize(key: "PSTR", size: 2)) {
-            try SMCDecode.float32([0, 0], key: "PSTR")
+    @Test func sizeMustMatchTheType() {
+        #expect(throws: SMCError.unexpectedSize(key: "PSTR", size: 2, expected: 4)) {
+            try SMCDecode.value([0, 0], as: .float32, key: "PSTR")
         }
+        #expect(throws: SMCError.unexpectedSize(key: "B0AC", size: 4, expected: 2)) {
+            try SMCDecode.value([0, 0, 0, 0], as: .signed16, key: "B0AC")
+        }
+    }
+
+    @Test func valueTypesMatchTheirSMCTypeCodes() {
+        #expect(SMCValueType.float32.code == "flt ")
+        #expect(SMCValueType.signed16.code == "si16")
+        #expect(SMCValueType.unsigned16.code == "ui16")
     }
 }
 

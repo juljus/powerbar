@@ -5,8 +5,8 @@ public enum SMCError: Error, Equatable, CustomStringConvertible {
     case open(code: kern_return_t)
     case call(key: String, code: kern_return_t)
     case result(key: String, code: UInt8)
-    case unexpectedType(key: String, type: String)
-    case unexpectedSize(key: String, size: Int)
+    case unexpectedType(key: String, type: String, expected: String)
+    case unexpectedSize(key: String, size: Int, expected: Int)
     case notFinite(key: String)
 
     public var description: String {
@@ -15,8 +15,8 @@ public enum SMCError: Error, Equatable, CustomStringConvertible {
         case .open(let code): "Cannot open AppleSMC: IOServiceOpen returned \(hex(code))"
         case .call(let key, let code): "SMC key \(key): IOConnectCallStructMethod returned \(hex(code))"
         case .result(let key, let code): "SMC key \(key): SMC result \(code)"
-        case .unexpectedType(let key, let type): "SMC key \(key) has type \"\(type)\", expected \"flt \""
-        case .unexpectedSize(let key, let size): "SMC key \(key) has \(size) bytes, expected 4"
+        case .unexpectedType(let key, let type, let expected): "SMC key \(key) has type \"\(type)\", expected \"\(expected)\""
+        case .unexpectedSize(let key, let size, let expected): "SMC key \(key) has \(size) bytes, expected \(expected)"
         case .notFinite(let key): "SMC key \(key) is not a finite number"
         }
     }
@@ -37,13 +37,42 @@ public enum FourCC {
     }
 }
 
+/// The SMC value types PowerBar reads; Apple Silicon stores them little-endian.
+public enum SMCValueType: Sendable {
+    case float32
+    case signed16
+    case unsigned16
+
+    public var code: String {
+        switch self {
+        case .float32: "flt "
+        case .signed16: "si16"
+        case .unsigned16: "ui16"
+        }
+    }
+
+    public var size: Int {
+        switch self {
+        case .float32: 4
+        case .signed16, .unsigned16: 2
+        }
+    }
+}
+
 public enum SMCDecode {
-    public static func float32(_ bytes: [UInt8], key: String) throws(SMCError) -> Float32 {
-        guard bytes.count == 4 else { throw .unexpectedSize(key: key, size: bytes.count) }
+    public static func value(_ bytes: [UInt8], as type: SMCValueType, key: String) throws(SMCError) -> Double {
+        guard bytes.count == type.size else { throw .unexpectedSize(key: key, size: bytes.count, expected: type.size) }
         let bits = bytes.reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-        let value = Float32(bitPattern: bits)
-        guard value.isFinite else { throw .notFinite(key: key) }
-        return value
+        switch type {
+        case .float32:
+            let value = Float32(bitPattern: bits)
+            guard value.isFinite else { throw .notFinite(key: key) }
+            return Double(value)
+        case .signed16:
+            return Double(Int16(truncatingIfNeeded: bits))
+        case .unsigned16:
+            return Double(UInt16(truncatingIfNeeded: bits))
+        }
     }
 }
 
@@ -73,9 +102,10 @@ struct SMCKeyData {
 }
 
 /// A key whose type was checked once, so each read is a single SMC call.
-public struct SMCFloatKey: Sendable {
+public struct SMCKey: Sendable {
     let name: String
     let code: UInt32
+    let type: SMCValueType
 }
 
 /// An open AppleSMC user client; closed on deinit.
@@ -98,25 +128,25 @@ public final class SMCConnection {
         IOServiceClose(connection)
     }
 
-    public func float32Key(_ name: String) throws(SMCError) -> SMCFloatKey {
+    public func key(_ name: String, _ type: SMCValueType) throws(SMCError) -> SMCKey {
         var input = SMCKeyData()
         input.key = FourCC.encode(name)
         input.command = SMCKeyData.readKeyInfo
         let info = try call(input, key: name).keyInfo
-        let type = FourCC.decode(info.dataType)
-        guard type == "flt " else { throw .unexpectedType(key: name, type: type) }
-        guard info.dataSize == 4 else { throw .unexpectedSize(key: name, size: Int(info.dataSize)) }
-        return SMCFloatKey(name: name, code: input.key)
+        let actual = FourCC.decode(info.dataType)
+        guard actual == type.code else { throw .unexpectedType(key: name, type: actual, expected: type.code) }
+        guard info.dataSize == type.size else { throw .unexpectedSize(key: name, size: Int(info.dataSize), expected: type.size) }
+        return SMCKey(name: name, code: input.key, type: type)
     }
 
-    public func read(_ key: SMCFloatKey) throws(SMCError) -> Float32 {
+    public func read(_ key: SMCKey) throws(SMCError) -> Double {
         var input = SMCKeyData()
         input.key = key.code
-        input.keyInfo.dataSize = 4
+        input.keyInfo.dataSize = UInt32(key.type.size)
         input.command = SMCKeyData.readBytes
         let output = try call(input, key: key.name)
-        let bytes = withUnsafeBytes(of: output.bytes) { Array($0.prefix(4)) }
-        return try SMCDecode.float32(bytes, key: key.name)
+        let bytes = withUnsafeBytes(of: output.bytes) { Array($0.prefix(key.type.size)) }
+        return try SMCDecode.value(bytes, as: key.type, key: key.name)
     }
 
     private func call(_ input: SMCKeyData, key: String) throws(SMCError) -> SMCKeyData {
@@ -132,32 +162,60 @@ public final class SMCConnection {
     }
 }
 
-/// Total system power from the SMC `PSTR` key, averaged over the last 3 s.
-public final class SystemPowerMeter {
-    private static let key = "PSTR"
+/// The SMC's power keys, refreshed by the SMC once per second.
+private struct SMCPowerKeys {
+    let connection: SMCConnection
+    /// Total system power.
+    let system: SMCKey
+    /// Power coming in from the charger.
+    let chargerInput: SMCKey
+    /// Battery current in mA, negative while discharging.
+    let batteryCurrent: SMCKey
+    /// Battery voltage in mV.
+    let batteryVoltage: SMCKey
 
-    private var source: (connection: SMCConnection, key: SMCFloatKey)?
-    private var window = RollingMean(window: .seconds(3))
+    init() throws(SMCError) {
+        connection = try SMCConnection()
+        system = try connection.key("PSTR", .float32)
+        chargerInput = try connection.key("PDTR", .float32)
+        batteryCurrent = try connection.key("B0AC", .signed16)
+        batteryVoltage = try connection.key("B0AV", .unsigned16)
+    }
+
+    func read() throws(SMCError) -> SMCPowerReading {
+        SMCPowerReading(
+            systemWatts: try connection.read(system),
+            chargerInputWatts: try connection.read(chargerInput),
+            batteryMilliamps: try connection.read(batteryCurrent),
+            batteryMillivolts: try connection.read(batteryVoltage)
+        )
+    }
+}
+
+/// Reads the SMC power keys and smooths them over the last 3 s.
+public final class PowerMeter {
+    private var keys: SMCPowerKeys?
+    private var smoother = PowerSmoother()
     private var retry = RetryGate(backoff: .seconds(30))
     private var lastError: SMCError?
 
     public init() {}
 
-    /// Reads `PSTR` once. A failure drops the connection; it is reopened on the next sample,
+    /// Reads the keys once. A failure drops the connection; it is reopened on the next sample,
     /// then only every 30 s while failures persist, reporting the last error in between.
-    public func sample() -> Result<Double, SMCError> {
+    public func sample() -> Result<PowerSample, SMCError> {
         let now = ContinuousClock.now
         if let lastError, !retry.allows(at: now) {
             return .failure(lastError)
         }
         do {
-            let source = try connected()
-            let watts = try source.connection.read(source.key)
+            let keys = try connected()
+            let reading = try keys.read()
             retry.succeeded()
             lastError = nil
-            return .success(window.add(Double(watts), at: now))
+            return .success(smoother.add(reading, at: now))
         } catch {
-            source = nil
+            keys = nil
             retry.failed(at: now)
             lastError = error
             return .failure(error)
@@ -165,14 +223,13 @@ public final class SystemPowerMeter {
     }
 
     public func close() {
-        source = nil
+        keys = nil
     }
 
-    private func connected() throws(SMCError) -> (connection: SMCConnection, key: SMCFloatKey) {
-        if let source { return source }
-        let connection = try SMCConnection()
-        let opened = (connection, try connection.float32Key(Self.key))
-        source = opened
+    private func connected() throws(SMCError) -> SMCPowerKeys {
+        if let keys { return keys }
+        let opened = try SMCPowerKeys()
+        keys = opened
         return opened
     }
 }

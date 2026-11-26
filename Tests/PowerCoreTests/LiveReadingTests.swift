@@ -2,76 +2,96 @@ import Foundation
 import Testing
 @testable import PowerCore
 
-/// Shaped like `IORegistryEntryCreateCFProperties` output for `AppleSmartBattery`.
+/// Shaped like `IORegistryEntryCreateCFProperty` output for `AppleSmartBattery`.
 private func properties(
     external: Bool = true,
-    amperage: NSNumber = NSNumber(value: UInt64(18_446_744_073_709_550_544)),
     adapter: [String: Any] = ["Watts": 8, "Description": "usb brick"]
 ) -> [String: Any] {
-    [
-        "PowerTelemetryData": ["SystemPowerIn": 6100],
-        "AdapterDetails": adapter,
-        "ExternalConnected": external,
-        "CurrentCapacity": 60,
-        "Voltage": 11635,
-        "InstantAmperage": amperage,
-    ]
+    ["AdapterDetails": adapter, "ExternalConnected": external, "CurrentCapacity": 60]
 }
 
-@Suite struct LiveReadingTests {
-    @Test func parsesTelemetryAndWrappedNegativeAmperage() throws {
-        let reading = try LiveReading(properties: properties())
-        #expect(reading.batteryPercent == 60)
-        #expect(abs(reading.batteryFlowWatts - 11635.0 * -1072 / 1e6) < 1e-9)
-        #expect(reading.charger == Charger(ratedWatts: 8, name: "usb brick", inputWatts: 6.1))
+private let brick = Adapter(ratedWatts: 8, name: "usb brick")
+
+private func power(flow: Double = -12, charger: Double = 6.1, connected: Bool = true) -> PowerSample {
+    PowerSample(systemWatts: 17.4, batteryFlowWatts: flow, chargerInputWatts: charger, chargerConnected: connected)
+}
+
+private func live(_ power: PowerSample, gauge: Result<GaugeReading, GaugeError> = .success(GaugeReading(batteryPercent: 60, adapter: brick))) -> LiveReading {
+    LiveReading(power: power, gauge: gauge)
+}
+
+@Suite struct GaugeReadingTests {
+    @Test func parsesPercentAndAdapter() throws {
+        #expect(try GaugeReading(properties: properties()) == GaugeReading(batteryPercent: 60, adapter: brick))
     }
 
-    @Test func drainingOnChargerWhenBatteryGivesUpMoreThanOneWatt() throws {
-        #expect(try LiveReading(properties: properties()).isDrainingOnCharger)
-        #expect(try !LiveReading(properties: properties(amperage: -50)).isDrainingOnCharger)
-        #expect(try !LiveReading(properties: properties(amperage: 500)).isDrainingOnCharger)
-        #expect(try !LiveReading(properties: properties(external: false)).isDrainingOnCharger)
+    @Test func noAdapterWhenUnplugged() throws {
+        #expect(try GaugeReading(properties: properties(external: false, adapter: ["FamilyCode": 0])).adapter == nil)
     }
 
-    @Test func noChargerWhenUnplugged() throws {
-        let reading = try LiveReading(properties: properties(external: false, adapter: ["FamilyCode": 0]))
-        #expect(reading.charger == nil)
-    }
-
-    @Test func chargerWithoutDescriptionHasNoName() throws {
-        let reading = try LiveReading(properties: properties(adapter: ["Watts": 96]))
-        #expect(reading.charger == Charger(ratedWatts: 96, name: nil, inputWatts: 6.1))
+    @Test func adapterWithoutDescriptionHasNoName() throws {
+        #expect(try GaugeReading(properties: properties(adapter: ["Watts": 96])).adapter == Adapter(ratedWatts: 96, name: nil))
     }
 
     @Test func missingKeyIsAnError() {
         var props = properties()
-        props["PowerTelemetryData"] = [String: Any]()
-        #expect(throws: LiveReadingError.missing("PowerTelemetryData.SystemPowerIn")) {
-            try LiveReading(properties: props)
+        props["CurrentCapacity"] = nil
+        #expect(throws: GaugeError.missing("CurrentCapacity")) {
+            try GaugeReading(properties: props)
         }
     }
 
     @Test func wrongTypeIsAnError() {
         var props = properties()
         props["ExternalConnected"] = "Yes"
-        #expect(throws: LiveReadingError.wrongType("ExternalConnected")) {
-            try LiveReading(properties: props)
+        #expect(throws: GaugeError.wrongType("ExternalConnected")) {
+            try GaugeReading(properties: props)
         }
     }
 
     @Test func pluggedInWithoutAdapterWattsIsAnError() {
-        #expect(throws: LiveReadingError.missing("AdapterDetails.Watts")) {
-            try LiveReading(properties: properties(adapter: ["Description": "usb brick"]))
+        #expect(throws: GaugeError.missing("AdapterDetails.Watts")) {
+            try GaugeReading(properties: properties(adapter: ["Description": "usb brick"]))
         }
     }
 }
 
+@Suite struct LiveReadingTests {
+    @Test func takesWattsFromTheSMCAndTheAdapterFromTheGauge() {
+        let reading = live(power())
+        #expect(reading.systemWatts == 17.4)
+        #expect(reading.batteryFlowWatts == -12)
+        #expect(reading.batteryPercent == .success(60))
+        #expect(reading.charger == Charger(inputWatts: 6.1, adapter: .known(brick)))
+    }
+
+    @Test func noChargerWhenTheSMCSeesNoneEvenIfTheGaugeStillDoes() {
+        #expect(live(power(connected: false)).charger == nil)
+    }
+
+    @Test func adapterIsPendingUntilTheGaugeCatchesUpWithAPlugIn() {
+        let reading = live(power(), gauge: .success(GaugeReading(batteryPercent: 60, adapter: nil)))
+        #expect(reading.charger == Charger(inputWatts: 6.1, adapter: .pending))
+    }
+
+    @Test func adapterIsUnavailableWhenTheGaugeFails() {
+        let reading = live(power(), gauge: .failure(.serviceNotFound))
+        #expect(reading.charger == Charger(inputWatts: 6.1, adapter: .unavailable))
+        #expect(reading.batteryPercent == .failure(.serviceNotFound))
+    }
+
+    @Test func drainingOnChargerWhenBatteryGivesUpMoreThanOneWatt() {
+        #expect(live(power(flow: -12)).isDrainingOnCharger)
+        #expect(!live(power(flow: -0.5)).isDrainingOnCharger)
+        #expect(!live(power(flow: 5)).isDrainingOnCharger)
+        #expect(!live(power(flow: -12, connected: false)).isDrainingOnCharger)
+    }
+}
+
 @Suite struct MenuBarStatusTests {
-    @Test func showsTheSystemPowerAndFlagsDrainingOnCharger() throws {
-        let draining = try LiveReading(properties: properties())
-        #expect(MenuBarStatus(systemPower: .success(17.4), battery: .success(draining)) == MenuBarStatus(title: "17", kind: .drainingOnCharger))
-        let charging = try LiveReading(properties: properties(amperage: 500))
-        #expect(MenuBarStatus(systemPower: .success(4.24), battery: .success(charging)) == MenuBarStatus(title: "4.2", kind: .normal))
+    @Test func showsTheSystemPowerAndFlagsDrainingOnCharger() {
+        #expect(MenuBarStatus(.success(live(power(flow: -12)))) == MenuBarStatus(title: "17", kind: .drainingOnCharger))
+        #expect(MenuBarStatus(.success(live(power(flow: 5)))) == MenuBarStatus(title: "17", kind: .normal))
     }
 
     @Test func titleIsTheDrawRoundedBeforeChoosingDecimals() {
@@ -81,27 +101,30 @@ private func properties(
         }
     }
 
-    @Test func systemPowerErrorShowsNoNumber() throws {
-        let charging = try LiveReading(properties: properties(amperage: 500))
-        #expect(MenuBarStatus(systemPower: .failure(.serviceNotFound), battery: .success(charging)) == MenuBarStatus(title: "--", kind: .systemPowerError))
+    @Test func smcErrorShowsNoNumber() {
+        #expect(MenuBarStatus(.failure(.serviceNotFound)) == MenuBarStatus(title: "--", kind: .systemPowerError))
     }
 
-    @Test func batteryErrorKeepsTheNumberButMarksTheError() {
-        #expect(MenuBarStatus(systemPower: .success(17.4), battery: .failure(.serviceNotFound)) == MenuBarStatus(title: "17", kind: .batteryError))
+    @Test func gaugeErrorKeepsTheNumberButMarksTheError() {
+        let reading = live(power(flow: 5), gauge: .failure(.serviceNotFound))
+        #expect(MenuBarStatus(.success(reading)) == MenuBarStatus(title: "17", kind: .batteryError))
     }
 }
 
 @Suite struct PowerFormatTests {
-    @Test func chargerNamesRatingSourceAndDelivery() {
-        #expect(PowerFormat.charger(Charger(ratedWatts: 8, name: "usb brick", inputWatts: 3.96)) == "8 W usb brick, delivering 4.0 W")
-        #expect(PowerFormat.charger(Charger(ratedWatts: 96, name: nil, inputWatts: 40.2)) == "96 W, delivering 40 W")
-        #expect(PowerFormat.charger(nil) == "not connected")
+    @Test func adapterNamesRatingAndSource() {
+        #expect(PowerFormat.adapter(brick) == "8 W usb brick")
+        #expect(PowerFormat.adapter(Adapter(ratedWatts: 96, name: nil)) == "96 W")
     }
 
-    @Test func drainExplanationOnlyWhenDrainingOnCharger() throws {
-        let draining = try LiveReading(properties: properties())
-        #expect(PowerFormat.drainExplanation(draining) == "On the charger, but it delivers only 6.1 W, so the battery still drains 12 W.")
-        #expect(PowerFormat.drainExplanation(try LiveReading(properties: properties(amperage: 500))) == nil)
+    @Test func deliveringNamesTheInputPower() {
+        #expect(PowerFormat.delivering(3.96) == "delivering 4.0 W")
+        #expect(PowerFormat.delivering(40.2) == "delivering 40 W")
+    }
+
+    @Test func drainExplanationOnlyWhenDrainingOnCharger() {
+        #expect(PowerFormat.drainExplanation(live(power(flow: -12))) == "On the charger, but it delivers only 6.1 W, so the battery still drains 12 W.")
+        #expect(PowerFormat.drainExplanation(live(power(flow: 5))) == nil)
     }
 
     @Test func valueUsesOneDecimalBelowTen() {

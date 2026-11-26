@@ -4,16 +4,14 @@ import SwiftUI
 
 @MainActor
 final class StatusController: NSObject, NSMenuDelegate {
-    private static let systemPowerSeconds: TimeInterval = 1
-    private static let closedPollSeconds: TimeInterval = 5
-    private static let openPollSeconds: TimeInterval = 2
+    /// The SMC refreshes its power keys once per second, so reading faster shows nothing new.
+    private static let tickSeconds: TimeInterval = 1
     private static let historySeconds: TimeInterval = 300
 
     private let model = PowerModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let dropdownItem = NSMenuItem()
-    private var systemPowerTimer: Timer?
-    private var liveTimer: Timer?
+    private var tickTimer: Timer?
     private var historyTimer: Timer?
     private var shownStatus: MenuBarStatus?
 
@@ -30,8 +28,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
 
         updateTitle()
-        systemPowerTimer = schedule(every: Self.systemPowerSeconds) { $0.sampleSystemPower() }
-        liveTimer = schedule(every: Self.closedPollSeconds) { $0.pollLive() }
+        tickTimer = schedule(every: Self.tickSeconds) { $0.tick() }
         model.reloadHistory()
         NotificationCenter.default.addObserver(
             self, selector: #selector(willTerminate), name: NSApplication.willTerminateNotification, object: nil
@@ -40,7 +37,6 @@ final class StatusController: NSObject, NSMenuDelegate {
 
     /// The SwiftUI dropdown exists only while the menu is open, so a closed menu costs no rendering or graphics memory.
     func menuWillOpen(_ menu: NSMenu) {
-        pollLive()
         model.reloadHistory()
         // Menus lay out item views by their frame, so the frame follows the SwiftUI content's size.
         let dropdown = NSHostingView(rootView: DropdownView(model: model) { [weak self] size in
@@ -48,32 +44,23 @@ final class StatusController: NSObject, NSMenuDelegate {
         })
         dropdown.setFrameSize(dropdown.fittingSize)
         dropdownItem.view = dropdown
-        liveTimer?.invalidate()
-        liveTimer = schedule(every: Self.openPollSeconds) { $0.pollLive() }
         historyTimer = schedule(every: Self.historySeconds) { $0.model.reloadHistory() }
     }
 
     func menuDidClose(_ menu: NSMenu) {
         dropdownItem.view = nil
-        liveTimer?.invalidate()
         historyTimer?.invalidate()
         historyTimer = nil
-        liveTimer = schedule(every: Self.closedPollSeconds) { $0.pollLive() }
     }
 
-    private func sampleSystemPower() {
-        model.sampleSystemPower()
-        updateTitle()
-    }
-
-    private func pollLive() {
-        model.pollLive()
+    private func tick() {
+        model.tick()
         updateTitle()
     }
 
     /// Skips unchanged statuses: every title change redraws the menu bar item's snapshot.
     private func updateTitle() {
-        let status = MenuBarStatus(systemPower: model.systemPower, battery: model.live)
+        let status = MenuBarStatus(model.live)
         guard status != shownStatus, let button = statusItem.button else { return }
         shownStatus = status
         var attributes: [NSAttributedString.Key: Any] = [
@@ -111,7 +98,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     }
 
     @objc private func willTerminate() {
-        systemPowerTimer?.invalidate()
+        tickTimer?.invalidate()
         model.close()
     }
 

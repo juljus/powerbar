@@ -10,11 +10,11 @@ struct DropdownView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            NowSection(systemPower: model.systemPower, battery: model.live)
+            NowSection(live: model.live)
             Divider()
             switch model.history {
             case nil:
-                Text("Loading history\u{2026}").foregroundStyle(.secondary)
+                PendingLabel("Loading history")
             case .failure(let error):
                 ErrorText(title: "Cannot read the power history", message: error.description)
             case .success(let summary):
@@ -30,43 +30,78 @@ struct DropdownView: View {
 }
 
 private struct NowSection: View {
-    let systemPower: Result<Double, SMCError>
-    let battery: Result<LiveReading, LiveReadingError>
+    let live: Result<LiveReading, SMCError>
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            switch systemPower {
+            switch live {
             case .failure(let error):
-                ErrorText(title: "Cannot read the system power", message: error.description)
-            case .success(let watts):
+                ErrorText(title: "Cannot read the SMC power sensors", message: error.description)
+            case .success(let reading):
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(PowerFormat.watts(watts))
+                    Text(PowerFormat.watts(reading.systemWatts))
                         .font(.system(size: 26, weight: .semibold))
                         .monospacedDigit()
                     Text("system draw").foregroundStyle(.secondary)
                 }
-            }
-            switch battery {
-            case .failure(let error):
-                ErrorText(title: "Cannot read the battery", message: error.description)
-            case .success(let reading):
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
                     GridRow {
                         Text("Charger").foregroundStyle(.secondary)
-                        Text(PowerFormat.charger(reading.charger))
+                        ChargerText(charger: reading.charger)
                     }
                     GridRow {
                         Text("Battery").foregroundStyle(.secondary)
-                        Text("\(reading.batteryPercent) %, \(PowerFormat.flow(reading.batteryFlowWatts))")
+                        switch reading.batteryPercent {
+                        case .success(let percent): Text("\(percent) %, \(PowerFormat.flow(reading.batteryFlowWatts))")
+                        case .failure: Text(PowerFormat.flow(reading.batteryFlowWatts))
+                        }
                     }
                 }
                 .monospacedDigit()
+                if case .failure(let error) = reading.batteryPercent {
+                    ErrorText(title: "Cannot read the battery gauge", message: error.description)
+                }
                 if let explanation = PowerFormat.drainExplanation(reading) {
                     Label(explanation, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+}
+
+private struct ChargerText: View {
+    let charger: Charger?
+
+    var body: some View {
+        if let charger {
+            HStack(spacing: 4) {
+                switch charger.adapter {
+                case .known(let adapter): Text("\(PowerFormat.adapter(adapter)),")
+                case .pending: PendingLabel("identifying,")
+                case .unavailable: EmptyView()
+                }
+                Text(PowerFormat.delivering(charger.inputWatts))
+            }
+        } else {
+            Text("not connected")
+        }
+    }
+}
+
+/// Marks a value the app is still waiting for.
+struct PendingLabel: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ProgressView().controlSize(.mini)
+            Text(text).foregroundStyle(.secondary)
         }
     }
 }

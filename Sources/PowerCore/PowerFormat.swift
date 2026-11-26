@@ -16,10 +16,14 @@ public enum PowerFormat {
         "\(value(wattHours)) Wh"
     }
 
-    public static func charger(_ charger: Charger?) -> String {
-        guard let charger else { return "not connected" }
-        let name = charger.name.map { " \($0)" } ?? ""
-        return "\(charger.ratedWatts) W\(name), delivering \(watts(charger.inputWatts))"
+    /// The adapter's rating and, when it reports one, its name, e.g. "96 W USB-C".
+    public static func adapter(_ adapter: Adapter) -> String {
+        let name = adapter.name.map { " \($0)" } ?? ""
+        return "\(adapter.ratedWatts) W\(name)"
+    }
+
+    public static func delivering(_ inputWatts: Double) -> String {
+        "delivering \(watts(inputWatts))"
     }
 
     /// Why the battery drains although the charger is connected; nil when it does not.

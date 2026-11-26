@@ -4,21 +4,20 @@ import PowerCore
 
 @MainActor @Observable
 final class PowerModel {
-    /// SMC total system power, 3 s mean.
-    private(set) var systemPower: Result<Double, SMCError>
-    private(set) var live: Result<LiveReading, LiveReadingError>
+    /// Refreshed once per second, the SMC's own refresh rate.
+    private(set) var live: Result<LiveReading, SMCError>
     /// Nil until the first history load finishes.
     private(set) var history: Result<HistorySummary, PowerlogError>?
 
-    @ObservationIgnored private let meter = SystemPowerMeter()
-    @ObservationIgnored private let battery: Result<BatteryService, LiveReadingError>
+    @ObservationIgnored private let meter = PowerMeter()
+    @ObservationIgnored private let gauge: Result<BatteryGauge, GaugeError>
     @ObservationIgnored private let store: PowerlogStore
     @ObservationIgnored private var historyLoad: Task<Void, Never>?
 
     init() {
-        systemPower = meter.sample()
-        battery = Result { () throws(LiveReadingError) in try BatteryService() }
-        live = battery.flatMap { service in Result { () throws(LiveReadingError) in try service.read() } }
+        let gauge = Result { () throws(GaugeError) in try BatteryGauge() }
+        self.gauge = gauge
+        live = Self.read(meter: meter, gauge: gauge)
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         store = PowerlogStore(
             batteryLifeDirectory: PowerlogStore.systemBatteryLifeDirectory,
@@ -26,8 +25,8 @@ final class PowerModel {
         )
     }
 
-    func sampleSystemPower() {
-        systemPower = meter.sample()
+    func tick() {
+        live = Self.read(meter: meter, gauge: gauge)
     }
 
     /// Closes the SMC connection.
@@ -35,9 +34,10 @@ final class PowerModel {
         meter.close()
     }
 
-    func pollLive() {
-        guard case .success(let service) = battery else { return }
-        live = Result { () throws(LiveReadingError) in try service.read() }
+    /// The gauge registry read is cheap, so it runs every tick and its values show within a second of being published.
+    private static func read(meter: PowerMeter, gauge: Result<BatteryGauge, GaugeError>) -> Result<LiveReading, SMCError> {
+        let reading = gauge.flatMap { gauge in Result { () throws(GaugeError) in try gauge.read() } }
+        return meter.sample().map { LiveReading(power: $0, gauge: reading) }
     }
 
     /// Starts a history load unless one is already running.
