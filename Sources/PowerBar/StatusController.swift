@@ -11,6 +11,7 @@ final class StatusController: NSObject, NSMenuDelegate {
     private let model = PowerModel()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let dropdownItem = NSMenuItem()
+    private let loginItem = NSMenuItem()
     private var tickTimer: Timer?
     private var historyTimer: Timer?
     private var shownStatus: MenuBarStatus?
@@ -22,11 +23,15 @@ final class StatusController: NSObject, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(dropdownItem)
         menu.addItem(.separator())
+        loginItem.target = self
+        loginItem.action = #selector(toggleLoginItem)
+        menu.addItem(loginItem)
         let quitItem = NSMenuItem(title: "Quit PowerBar", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
         statusItem.menu = menu
 
+        LoginItemService.applyFirstLaunchDefault()
         updateTitle()
         tickTimer = schedule(every: Self.tickSeconds) { $0.tick() }
         model.reloadHistory()
@@ -37,6 +42,7 @@ final class StatusController: NSObject, NSMenuDelegate {
 
     /// The SwiftUI dropdown exists only while the menu is open, so a closed menu costs no rendering or graphics memory.
     func menuWillOpen(_ menu: NSMenu) {
+        updateLoginItem()
         model.reloadHistory()
         // Menus lay out item views by their frame, so the frame follows the SwiftUI content's size.
         let dropdown = NSHostingView(rootView: DropdownView(model: model) { [weak self] size in
@@ -100,6 +106,19 @@ final class StatusController: NSObject, NSMenuDelegate {
     @objc private func willTerminate() {
         tickTimer?.invalidate()
         model.close()
+    }
+
+    /// Read on every open: the user can change it in System Settings at any time.
+    private func updateLoginItem() {
+        let state = LoginItem.menu(for: LoginItemService.status)
+        loginItem.title = state.title
+        loginItem.state = state.checked ? .on : .off
+        loginItem.representedObject = state.action
+    }
+
+    @objc private func toggleLoginItem() {
+        guard let action = loginItem.representedObject as? LoginItem.Action else { return }
+        LoginItemService.perform(action)
     }
 
     @objc private func quit() {
