@@ -94,6 +94,13 @@ private func live(_ power: PowerSample, gauge: Result<GaugeReading, GaugeError> 
         #expect(MenuBarStatus(.success(live(power(flow: 5)))) == MenuBarStatus(title: "17", kind: .normal))
     }
 
+    @Test func titlesUpTo999WattsFitTheFixedWidth() {
+        for tenths in 0...9_994 {
+            #expect(PowerFormat.value(Double(tenths) / 10).count <= MenuBarStatus.maxTitleLength)
+        }
+        #expect(MenuBarStatus(.failure(.serviceNotFound)).title.count <= MenuBarStatus.maxTitleLength)
+    }
+
     @Test func titleIsTheDrawRoundedBeforeChoosingDecimals() {
         let cases: [(Double, String)] = [(0.04, "0.0"), (4.24, "4.2"), (9.94, "9.9"), (9.96, "10"), (17.4, "17"), (99.6, "100")]
         for (watts, title) in cases {

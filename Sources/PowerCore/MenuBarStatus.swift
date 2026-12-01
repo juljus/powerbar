@@ -9,6 +9,9 @@ public struct MenuBarStatus: Sendable, Equatable {
         case batteryError
     }
 
+    /// The longest title: "100", "9.9" and "--" all fit, so the item can keep one width.
+    public static let maxTitleLength = 3
+
     public let title: String
     public let kind: Kind
 

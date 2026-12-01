@@ -9,6 +9,9 @@ final class StatusController: NSObject, NSMenuDelegate {
     private static let historySeconds: TimeInterval = 300
 
     private let model = PowerModel()
+    /// Every glyph, the decimal point included, has the same advance, so titles of equal length match in width.
+    private static let titleFont = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let dropdownItem = NSMenuItem()
     private let loginItem = NSMenuItem()
@@ -32,6 +35,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
 
         LoginItemService.applyFirstLaunchDefault()
+        fixWidth()
         updateTitle()
         tickTimer = schedule(every: Self.tickSeconds) { $0.tick() }
         model.reloadHistory()
@@ -70,7 +74,7 @@ final class StatusController: NSObject, NSMenuDelegate {
         guard status != shownStatus, let button = statusItem.button else { return }
         shownStatus = status
         var attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+            .font: Self.titleFont,
         ]
         switch status.kind {
         case .normal: break
@@ -79,6 +83,14 @@ final class StatusController: NSObject, NSMenuDelegate {
         }
         button.attributedTitle = NSAttributedString(string: status.title, attributes: attributes)
         button.setAccessibilityLabel(Self.accessibilityLabel(status))
+    }
+
+    /// Sizes the item for the longest title so it never shifts its neighbours; shorter titles sit centred.
+    private func fixWidth() {
+        guard let button = statusItem.button else { return }
+        let widest = String(repeating: "0", count: MenuBarStatus.maxTitleLength)
+        button.attributedTitle = NSAttributedString(string: widest, attributes: [.font: Self.titleFont])
+        statusItem.length = button.fittingSize.width
     }
 
     private static func accessibilityLabel(_ status: MenuBarStatus) -> String {
