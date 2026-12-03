@@ -17,11 +17,11 @@ struct Icon: View {
             Image(systemName: "bolt.fill")
                 .font(.system(size: 500, weight: .regular))
                 .foregroundStyle(LinearGradient(
-                    colors: [Color(red: 1.0, green: 0.86, blue: 0.3), Color(red: 1.0, green: 0.62, blue: 0.1)],
+                    colors: [Color(red: 0.45, green: 0.8, blue: 1.0), Color(red: 0.1, green: 0.45, blue: 1.0)],
                     startPoint: .top,
                     endPoint: .bottom
                 ))
-                .shadow(color: Color(red: 1.0, green: 0.7, blue: 0.2).opacity(0.45), radius: 30)
+                .shadow(color: Color(red: 0.2, green: 0.55, blue: 1.0).opacity(0.5), radius: 30)
         }
         .frame(width: 1024, height: 1024)
     }
